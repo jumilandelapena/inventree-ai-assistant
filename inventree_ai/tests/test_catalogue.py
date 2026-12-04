@@ -512,6 +512,7 @@ class CatalogueInterfaceTests(CatalogueTestCase):
 
     def test_search_page_and_navigation(self):
         routes = self.plugin.get_ui_routes(self.request(), {})
+        self.assertEqual(routes[0]['key'], 'inventree-ai-search')
         self.assertEqual(routes[0]['options'], {'path': 'search'})
         self.assertIn('Search', routes[0]['source'])
         items = self.plugin.get_ui_navigation_items(self.request(), {})
@@ -525,7 +526,8 @@ class CatalogueInterfaceTests(CatalogueTestCase):
         # The page holds the search and the photo look-up. It goes when both are off.
         self.plugin.set_setting('FEATURE_PART_SEARCH', False)
         self.plugin.set_setting('FEATURE_PART_PHOTO', False)
-        self.assertEqual(self.plugin.get_ui_routes(self.request(), {}), [])
+        paths = [r['options']['path'] for r in self.plugin.get_ui_routes(self.request(), {})]
+        self.assertNotIn('search', paths)
 
     def test_status_lists_the_search_as_a_page_feature(self):
         features = {f['key']: f for f in self.get(f'{BASE}status/').data['features']}

@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.4.0
+
+Questions and reports in plain words, on a new page: AI Ask.
+
+- Questions: ask about parts, stock items, purchase orders, sales orders
+  and build orders, and get a list whose lines link to the records.
+- Reports: ask how many, how much or for a breakdown, and get a chart with
+  its numbers. Bars compare groups, a line shows a number over time, one
+  bar split into parts shows the shares of a whole, and a single figure
+  is shown as a figure.
+- The model never writes a query. It fills in a form, the plugin checks the
+  form against a fixed list of fields and builds the query with Django's
+  ORM. A form that does not check out is refused, never run in part.
+- Every answer shows what ran, in a sentence and as the exact form.
+- Each kind of record needs InvenTree's view permission. Asking changes
+  nothing.
+- Only the question, the date and names of categories, locations,
+  suppliers and customers are sent to the model. The answer is not.
+- Charts are drawn by the plugin, with colours checked for colour-blind
+  readers on the light and the dark theme, keyboard reading and a table
+  of the numbers.
+- The mock backend understands common questions, so the page can be tried
+  with no API key.
+- Two new settings: "Feature: questions" and "Feature: reports". No
+  database change. Run `invoke static` after upgrading.
+
 ## 0.3.0
 
 Documents and images: three features that read a file.

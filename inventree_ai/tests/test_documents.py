@@ -512,10 +512,14 @@ class PhotoTests(FilesTestCase):
     def test_the_search_page_shows_for_the_photo_feature_alone(self):
         request = RequestFactory().get('/')
         request.user = self.user
+
+        def paths():
+            return [route['options']['path'] for route in self.plugin.get_ui_routes(request, {})]
+
         self.plugin.set_setting('FEATURE_PART_SEARCH', False)
-        self.assertEqual(len(self.plugin.get_ui_routes(request, {})), 1)
+        self.assertIn('search', paths())
         self.plugin.set_setting('FEATURE_PART_PHOTO', False)
-        self.assertEqual(self.plugin.get_ui_routes(request, {}), [])
+        self.assertNotIn('search', paths())
 
     def test_status_describes_the_photo_feature(self):
         features = {f['key']: f for f in self.get(f'{BASE}status/').data['features']}

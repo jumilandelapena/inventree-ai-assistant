@@ -10,6 +10,10 @@ from rest_framework.exceptions import NotFound
 # Short name -> (app label, model name). Grows as features cover more records.
 MODEL_TYPES: dict[str, tuple[str, str]] = {
     'part': ('part', 'Part'),
+    'stockitem': ('stock', 'StockItem'),
+    'purchaseorder': ('order', 'PurchaseOrder'),
+    'salesorder': ('order', 'SalesOrder'),
+    'build': ('build', 'Build'),
 }
 
 

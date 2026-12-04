@@ -123,6 +123,65 @@ export type AttachedFile = {
   size: number;
 };
 
+/** A column of the table that answers a question. */
+export type AnswerColumn = {
+  key: string;
+  label: string;
+  kind: 'text' | 'path' | 'number' | 'bool' | 'date' | 'choice';
+};
+
+/** One record of that table: its id and one cell per column. */
+export type AnswerRow = { pk: number; cells: (string | boolean | null)[] };
+
+/** One group of a report and its number. */
+export type ReportRow = { label: string; value: number };
+
+/** What every answer to a question holds, whether a list or a report. */
+type Answer = {
+  question: string;
+  /** False when the question could not be turned into something to run. */
+  answerable: boolean;
+  interpretation: string;
+  reasoning: string;
+  confidence: string;
+  message?: string;
+  /** The search or report that ran, in one sentence. */
+  ran?: string;
+  /** The same as plain data: the checked form. */
+  form?: Record<string, unknown>;
+  entity?: string;
+};
+
+/** A list of records that answers a question. */
+export type ListAnswer = Answer & {
+  /** InvenTree's name for the kind of record, for links: "part", "stockitem". */
+  model?: string;
+  columns?: AnswerColumn[];
+  rows?: AnswerRow[];
+  total?: number;
+  shown?: number;
+};
+
+/** A figure or a breakdown that answers a question. */
+export type ReportAnswer = Answer & {
+  title?: string;
+  measure?: string;
+  group?: string;
+  chart?: 'bar' | 'line' | 'share' | 'table';
+  /** How many records were counted. */
+  records?: number;
+  rows?: ReportRow[];
+  /** How many groups there are, of which `rows` may hold only the first. */
+  groups?: number;
+  /** The number over all records, when the groups add up to it. */
+  total?: number;
+  caution?: string;
+  /** For a time line: the size of its steps, such as "month". */
+  steps?: string;
+  /** For a time line: true when older steps exist that are not shown. */
+  cut?: boolean;
+};
+
 export type ProposalStatus =
   | 'pending'
   | 'approved'

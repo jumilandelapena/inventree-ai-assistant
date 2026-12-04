@@ -110,7 +110,7 @@ def start(
         if not model_id:
             raise ValidationError({'model_id': 'This feature runs on a record. Give its id.'})
         instance = records.get_instance(feature.model_type, model_id)
-    if not compat.user_can(user, records.model_class(feature.access_model), feature.permission):
+    if not feature.may_run(user):
         raise PermissionDenied('You do not have permission to run this.')
     if not feature.suits(instance):
         raise ValidationError({'model_id': 'This feature does not apply to this record.'})

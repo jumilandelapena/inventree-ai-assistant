@@ -61,13 +61,7 @@ class StatusView(AIView):
             'model': gateway_config.model,
             'features': [
                 {
-                    **feature.info(
-                        compat.user_can(
-                            request.user,
-                            records.model_class(feature.access_model),
-                            feature.permission,
-                        )
-                    ),
+                    **feature.info(feature.may_run(request.user)),
                     'enabled': feature.enabled(),
                 }
                 for feature in features.registry().values()
@@ -111,9 +105,7 @@ class UploadView(AIView):
         feature = jobs.get_enabled_feature(str(request.data.get('feature') or ''))
         if not feature.upload:
             raise ValidationError({'feature': 'This feature does not take a file.'})
-        if not compat.user_can(
-            request.user, records.model_class(feature.access_model), feature.permission
-        ):
+        if not feature.may_run(request.user):
             raise PermissionDenied('You do not have permission to use this.')
         upload = request.FILES.get('file')
         if upload is None:

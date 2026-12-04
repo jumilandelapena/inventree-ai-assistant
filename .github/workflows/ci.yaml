@@ -80,6 +80,7 @@ jobs:
           unzip -l dist/*.whl | tee wheel.txt
           grep -q "inventree_ai/static/Panel.js" wheel.txt
           grep -q "inventree_ai/static/Search.js" wheel.txt
+          grep -q "inventree_ai/static/Ask.js" wheel.txt
           grep -q "inventree_ai/migrations/0001_initial.py" wheel.txt
           grep -q "inventree_ai/migrations/0002_embeddings_and_slots.py" wheel.txt
           grep -q "inventree_ai/migrations/0003_uploads.py" wheel.txt
