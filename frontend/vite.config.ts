@@ -49,6 +49,7 @@ export default defineConfig({
         './src/Panel.tsx',
         './src/Dashboard.tsx',
         './src/Settings.tsx',
+        './src/Search.tsx',
       ],
       output: [
         // Generate two sets of output files:

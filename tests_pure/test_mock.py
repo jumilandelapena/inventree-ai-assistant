@@ -39,7 +39,7 @@ def test_keywords_do_not_repeat_the_name():
 def test_every_task_has_a_mock():
     from inventree_ai.llm.tasks import TASKS
 
-    assert set(mock.MOCKS) == set(TASKS)
+    assert set(mock.mocks()) == set(TASKS)
 
 
 def test_mock_backend_returns_a_validated_result():

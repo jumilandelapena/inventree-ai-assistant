@@ -3,24 +3,32 @@
 A feature never writes to InvenTree. It stores an :class:`AIProposal` with the
 suggested values. A person looks at it, may edit it, and approves or rejects
 it. The change is written inside the approval request, through InvenTree's own
-serializer, so the usual validation runs and InvenTree's audit log names the
+serializers, so the usual validation runs and InvenTree's audit log names the
 person who approved it.
+
+Each kind of change (:class:`Kind`) knows four things: how to check a payload,
+how to show it as rows a person can read, how to take that person's edits, and
+how to write it.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.utils import timezone
 from rest_framework.exceptions import APIException, NotFound, PermissionDenied, ValidationError
+from rest_framework.serializers import as_serializer_error
 
 from . import compat, records
 from .models import AIJob, AIProposal
 
 Status = AIProposal.Status
+
+Payload = dict[str, Any]
 
 
 class Conflict(APIException):
@@ -32,6 +40,23 @@ class Conflict(APIException):
 
 
 @dataclass(frozen=True)
+class Row:
+    """One line of a proposal as a person sees it: what is there now, what is suggested."""
+
+    key: str
+    label: str
+    current: str
+    proposed: str
+    # The person may change the suggested text before approving.
+    editable: bool = False
+    limit: int | None = None
+    # Why the AI suggests this value.
+    note: str = ''
+    # The person may leave this row out and approve the rest.
+    optional: bool = False
+
+
+@dataclass(frozen=True)
 class Kind:
     """One kind of change a proposal can carry."""
 
@@ -39,15 +64,301 @@ class Kind:
     model_type: str
     # Permission the deciding user needs on the record's model.
     permission: str
-    # Text fields that may be written, with their maximum length.
-    fields: dict[str, int]
-    apply: Callable[[Any, dict[str, Any], Any], None]
+    # Check a payload before it is stored or written. Raises ValidationError.
+    clean: Callable[[Any], Payload]
+    # (payload, current) -> the rows to show.
+    rows: Callable[[Payload, Payload], list[Row]]
+    # (payload, edited values by row key, row keys to leave out) -> new payload.
+    revise: Callable[[Payload, dict[str, str], set[str]], Payload]
+    # (record, payload, request, current) -> write the change as the requesting
+    # user. ``current`` holds the values the record had when it was suggested.
+    apply: Callable[[Any, Payload, Any, Payload], None]
 
 
-def _apply_part_update(part: Any, data: dict[str, Any], request: Any) -> None:
+def _fail(message: str, field: str = 'payload') -> ValidationError:
+    return ValidationError({field: message})
+
+
+def _text(value: Any, name: str, limit: int, *, required: bool = False) -> str:
+    if not isinstance(value, str):
+        raise _fail('Must be text.', name)
+    value = value.strip()
+    if required and not value:
+        raise _fail('May not be empty.', name)
+    if len(value) > limit:
+        raise _fail(f'At most {limit} characters.', name)
+    return value
+
+
+def _positive_id(value: Any, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise _fail('Must be the id of a record.', name)
+    return value
+
+
+def _unknown_rows(keys: set[str], allowed: set[str]) -> None:
+    extra = sorted(keys - allowed)
+    if extra:
+        raise _fail(f'Not part of this proposal: {", ".join(extra)}.', 'values')
+
+
+def _some_left(items: Any) -> None:
+    if not items:
+        raise _fail('Nothing would be left to apply. Reject the suggestion instead.', 'skip')
+
+
+# --- part.update: description, keywords, category ---------------------------
+
+PART_TEXT = {'description': ('Description', 250), 'keywords': ('Keywords', 250)}
+PART_FIELDS = (*PART_TEXT, 'category')
+
+
+def _clean_part_update(payload: Any) -> Payload:
+    if not isinstance(payload, dict) or not payload:
+        raise _fail('Expected an object with the fields to change.')
+    unknown = sorted(set(payload) - set(PART_FIELDS))
+    if unknown:
+        raise _fail(f'Fields not allowed here: {", ".join(unknown)}.')
+    data: Payload = {}
+    for name, value in payload.items():
+        if name in PART_TEXT:
+            data[name] = _text(value, name, PART_TEXT[name][1])
+        else:
+            data[name] = _positive_id(value, name)
+    return data
+
+
+def _category_name(category_id: Any) -> str:
+    from part.models import PartCategory
+
+    if not category_id:
+        return '(none)'
+    category = PartCategory.objects.filter(pk=category_id).first()
+    return category.pathstring if category else '(this category no longer exists)'
+
+
+def _rows_part_update(payload: Payload, current: Payload) -> list[Row]:
+    rows: list[Row] = []
+    optional = len(payload) > 1
+    for name in PART_FIELDS:
+        if name not in payload:
+            continue
+        if name in PART_TEXT:
+            label, limit = PART_TEXT[name]
+            rows.append(
+                Row(
+                    key=name,
+                    label=label,
+                    current=str(current.get(name) or ''),
+                    proposed=payload[name],
+                    editable=True,
+                    limit=limit,
+                    optional=optional,
+                )
+            )
+        else:
+            rows.append(
+                Row(
+                    key=name,
+                    label='Category',
+                    current=_category_name(current.get(name)),
+                    proposed=_category_name(payload[name]),
+                    optional=optional,
+                )
+            )
+    return rows
+
+
+def _revise_part_update(payload: Payload, values: dict[str, str], skip: set[str]) -> Payload:
+    _unknown_rows(set(values) | skip, set(payload))
+    if not_text := sorted(set(values) - set(PART_TEXT)):
+        raise _fail(f'Cannot be edited here: {", ".join(not_text)}.', 'values')
+    kept = {name: values.get(name, value) for name, value in payload.items() if name not in skip}
+    _some_left(kept)
+    return kept
+
+
+def _apply_part_update(part: Any, data: Payload, request: Any, current: Payload) -> None:
     from part.serializers import PartSerializer
 
     serializer = PartSerializer(part, data=data, partial=True, context={'request': request})
+    serializer.is_valid(raise_exception=True)
+    serializer.save()
+
+
+# --- part.parameters: values for parameters that are empty or still a default --
+
+MAX_PARAMETERS = 50
+VALUE_LIMIT = 500
+
+
+def _clean_parameters(payload: Any) -> Payload:
+    entries = payload.get('parameters') if isinstance(payload, dict) else None
+    if not isinstance(entries, list) or not entries:
+        raise _fail('Expected a list of parameters.')
+    if len(entries) > MAX_PARAMETERS:
+        raise _fail(f'At most {MAX_PARAMETERS} parameters.')
+    cleaned: list[Payload] = []
+    seen: set[int] = set()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise _fail('Each parameter must be an object.')
+        template = _positive_id(entry.get('template'), 'template')
+        if template in seen:
+            raise _fail('A parameter is listed twice.')
+        seen.add(template)
+        cleaned.append(
+            {
+                'template': template,
+                'value': _text(entry.get('value'), 'value', VALUE_LIMIT, required=True),
+                'evidence': str(entry.get('evidence') or '').strip()[:300],
+            }
+        )
+    return {'parameters': cleaned}
+
+
+def _template_labels(ids: list[int]) -> dict[int, str]:
+    from common.models import ParameterTemplate
+
+    return {
+        template.pk: f'{template.name} ({template.units})' if template.units else template.name
+        for template in ParameterTemplate.objects.filter(pk__in=ids)
+    }
+
+
+def _rows_parameters(payload: Payload, current: Payload) -> list[Row]:
+    entries = payload.get('parameters') or []
+    labels = _template_labels([entry['template'] for entry in entries])
+    return [
+        Row(
+            key=f'p{entry["template"]}',
+            label=labels.get(entry['template'], '(this parameter no longer exists)'),
+            current=str(current.get(str(entry['template'])) or ''),
+            proposed=entry['value'],
+            editable=True,
+            limit=VALUE_LIMIT,
+            note=entry.get('evidence', ''),
+            optional=len(entries) > 1,
+        )
+        for entry in entries
+    ]
+
+
+def _revise_parameters(payload: Payload, values: dict[str, str], skip: set[str]) -> Payload:
+    entries = payload.get('parameters') or []
+    _unknown_rows(set(values) | skip, {f'p{entry["template"]}' for entry in entries})
+    kept = [
+        {**entry, 'value': values.get(f'p{entry["template"]}', entry['value'])}
+        for entry in entries
+        if f'p{entry["template"]}' not in skip
+    ]
+    _some_left(kept)
+    return {'parameters': kept}
+
+
+def _apply_parameters(part: Any, data: Payload, request: Any, current: Payload) -> None:
+    from common.serializers import ParameterSerializer
+
+    entries = data['parameters']
+    labels = _template_labels([entry['template'] for entry in entries])
+    model_type = f'{part._meta.app_label}.{part._meta.model_name}'
+    for entry in entries:
+        label = labels.get(entry['template'], f'parameter {entry["template"]}')
+        existing = part.parameters_list.filter(template_id=entry['template']).first()
+        if existing is None:
+            serializer = ParameterSerializer(
+                data={
+                    'template': entry['template'],
+                    'model_type': model_type,
+                    'model_id': part.pk,
+                    'data': entry['value'],
+                },
+                context={'request': request},
+            )
+        elif str(existing.data or '') == str(current.get(str(entry['template'])) or ''):
+            serializer = ParameterSerializer(
+                existing, data={'data': entry['value']}, partial=True, context={'request': request}
+            )
+        else:
+            # Somebody set it after the suggestion was made. Their value wins.
+            raise _fail(
+                f'Was set to "{existing.data}" in the meantime. Leave it out, or reject '
+                'the suggestion.',
+                label,
+            )
+        try:
+            serializer.is_valid(raise_exception=True)
+            serializer.save()
+        except (ValidationError, DjangoValidationError) as exc:
+            # Name the row, so the person knows which value to fix.
+            raise ValidationError({label: _messages(exc)}) from exc
+
+
+def _messages(exc: Exception) -> list[str]:
+    detail = as_serializer_error(exc) if isinstance(exc, DjangoValidationError) else exc.detail
+    if isinstance(detail, dict):
+        return [str(item) for items in detail.values() for item in _as_list(items)]
+    return [str(item) for item in _as_list(detail)]
+
+
+def _as_list(value: Any) -> list[Any]:
+    return list(value) if isinstance(value, (list, tuple)) else [value]
+
+
+# --- part.relate: link two parts as related ---------------------------------
+
+NOTE_LIMIT = 500
+
+
+def _clean_relate(payload: Any) -> Payload:
+    if not isinstance(payload, dict):
+        raise _fail('Expected the part to link and a note.')
+    return {
+        'part': _positive_id(payload.get('part'), 'part'),
+        'note': _text(payload.get('note', ''), 'note', NOTE_LIMIT),
+    }
+
+
+def _rows_relate(payload: Payload, current: Payload) -> list[Row]:
+    from part.models import Part
+
+    other = Part.objects.filter(pk=payload['part']).first()
+    return [
+        Row(
+            'part',
+            'Related part',
+            '(not linked)',
+            other.full_name if other else '(this part no longer exists)',
+        ),
+        Row('note', 'Note on the link', '', payload.get('note', ''), True, NOTE_LIMIT),
+    ]
+
+
+def _revise_relate(payload: Payload, values: dict[str, str], skip: set[str]) -> Payload:
+    _unknown_rows(set(values) | skip, {'note'})
+    note = '' if 'note' in skip else values.get('note', payload['note'])
+    return {'part': payload['part'], 'note': note}
+
+
+def related(part_id: int, other_id: int) -> bool:
+    """Are the two parts already linked as related, in either direction?"""
+    from part.models import PartRelated
+
+    return (
+        PartRelated.objects.filter(part_1_id=part_id, part_2_id=other_id).exists()
+        or PartRelated.objects.filter(part_1_id=other_id, part_2_id=part_id).exists()
+    )
+
+
+def _apply_relate(part: Any, data: Payload, request: Any, current: Payload) -> None:
+    from part.serializers import PartRelationSerializer
+
+    if related(part.pk, data['part']):
+        raise _fail('These two parts are already linked.', 'part')
+    serializer = PartRelationSerializer(
+        data={'part_1': part.pk, 'part_2': data['part'], 'note': data['note']},
+        context={'request': request},
+    )
     serializer.is_valid(raise_exception=True)
     serializer.save()
 
@@ -59,29 +370,39 @@ KINDS: dict[str, Kind] = {
             key='part.update',
             model_type='part',
             permission='change',
-            fields={'description': 250, 'keywords': 250},
+            clean=_clean_part_update,
+            rows=_rows_part_update,
+            revise=_revise_part_update,
             apply=_apply_part_update,
+        ),
+        Kind(
+            key='part.parameters',
+            model_type='part',
+            permission='change',
+            clean=_clean_parameters,
+            rows=_rows_parameters,
+            revise=_revise_parameters,
+            apply=_apply_parameters,
+        ),
+        Kind(
+            key='part.relate',
+            model_type='part',
+            permission='change',
+            clean=_clean_relate,
+            rows=_rows_relate,
+            revise=_revise_relate,
+            apply=_apply_relate,
         ),
     )
 }
 
 
-def clean_payload(kind: Kind, payload: Any) -> dict[str, str]:
-    """Check values before they are stored or written. Only listed fields pass."""
-    if not isinstance(payload, dict) or not payload:
-        raise ValidationError({'payload': 'Expected an object with the fields to change.'})
-    unknown = sorted(set(payload) - set(kind.fields))
-    if unknown:
-        raise ValidationError({'payload': f'Fields not allowed here: {", ".join(unknown)}.'})
-    data: dict[str, str] = {}
-    for name, value in payload.items():
-        if not isinstance(value, str):
-            raise ValidationError({name: 'Must be text.'})
-        value = value.strip()
-        if len(value) > kind.fields[name]:
-            raise ValidationError({name: f'At most {kind.fields[name]} characters.'})
-        data[name] = value
-    return data
+def rows(proposal: AIProposal) -> list[dict[str, Any]]:
+    """The proposal as rows for the user interface."""
+    kind = KINDS.get(proposal.kind)
+    if kind is None:
+        return []
+    return [asdict(row) for row in kind.rows(proposal.payload or {}, proposal.current or {})]
 
 
 def create(
@@ -90,19 +411,21 @@ def create(
     kind: str,
     model_id: int,
     title: str,
-    payload: dict[str, Any],
-    current: dict[str, Any],
+    payload: Payload,
+    current: Payload | None = None,
     summary: str = '',
     confidence: str = '',
+    slot: str = '',
 ) -> AIProposal:
-    """Store a suggestion. An older undecided one for the same record is retired."""
+    """Store a suggestion. An older undecided one in the same slot is retired."""
     spec = KINDS[kind]
-    data = clean_payload(spec, payload)
+    data = spec.clean(payload)
     same = {
         'feature': job.feature,
         'kind': kind,
         'model_type': spec.model_type,
         'model_id': model_id,
+        'slot': slot,
     }
     with transaction.atomic():
         AIProposal.objects.filter(status=Status.PENDING, **same).update(
@@ -114,10 +437,30 @@ def create(
             summary=summary,
             confidence=confidence,
             payload=data,
-            current=current,
+            current=current or {},
             created_by=job.user,
             **same,
         )
+
+
+def retire_others(job: AIJob, kind: str, model_id: int, keep: list[int]) -> int:
+    """Retire the undecided proposals an earlier run of this feature left on a record.
+
+    Used by features that make several proposals per run (one per matching
+    part): a new check replaces the open suggestions of the previous check.
+    Returns how many were retired.
+    """
+    return (
+        AIProposal.objects.filter(
+            status=Status.PENDING,
+            feature=job.feature,
+            kind=kind,
+            model_type=KINDS[kind].model_type,
+            model_id=model_id,
+        )
+        .exclude(pk__in=keep)
+        .update(status=Status.SUPERSEDED, decided=timezone.now())
+    )
 
 
 def can_decide(user: Any, proposal: AIProposal) -> bool:
@@ -139,16 +482,25 @@ def _locked(proposal_id: Any, user: Any) -> tuple[AIProposal, Kind]:
     return proposal, KINDS[proposal.kind]
 
 
-def approve(proposal_id: Any, request: Any, payload: Any = None) -> AIProposal:
+def approve(
+    proposal_id: Any,
+    request: Any,
+    values: dict[str, str] | None = None,
+    skip: list[str] | None = None,
+) -> AIProposal:
     """Write the change as the requesting user and mark the proposal approved.
 
-    ``payload`` lets the person edit the suggestion first. If InvenTree rejects
-    the values, the error is raised and the proposal stays pending. If the
-    record is gone, the proposal is marked failed and returned.
+    ``values`` holds the person's edits by row key, and ``skip`` the rows to
+    leave out. If InvenTree rejects a value, the error is raised, nothing is
+    written and the proposal stays pending. If the record is gone, the
+    proposal is marked failed and returned.
     """
     with transaction.atomic():
         proposal, kind = _locked(proposal_id, request.user)
-        data = clean_payload(kind, payload if payload is not None else proposal.payload)
+        data = proposal.payload
+        if values or skip:
+            data = kind.revise(data, dict(values or {}), set(skip or []))
+        data = kind.clean(data)
         model = records.model_class(kind.model_type)
         instance = model.objects.filter(pk=proposal.model_id).first()
         proposal.decided_by = request.user
@@ -157,7 +509,10 @@ def approve(proposal_id: Any, request: Any, payload: Any = None) -> AIProposal:
             proposal.status = Status.FAILED
             proposal.error = 'The record no longer exists.'
         else:
-            kind.apply(instance, data, request)
+            try:
+                kind.apply(instance, data, request, proposal.current or {})
+            except DjangoValidationError as exc:
+                raise ValidationError(as_serializer_error(exc)) from exc
             proposal.status = Status.APPROVED
             proposal.applied = data
         proposal.save()

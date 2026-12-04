@@ -19,6 +19,7 @@ class ProposalSerializer(serializers.ModelSerializer):
     created_by = serializers.SerializerMethodField()
     decided_by = serializers.SerializerMethodField()
     can_decide = serializers.SerializerMethodField()
+    rows = serializers.SerializerMethodField()
 
     class Meta:
         """Serializer options."""
@@ -34,6 +35,8 @@ class ProposalSerializer(serializers.ModelSerializer):
             'confidence',
             'model_type',
             'model_id',
+            'slot',
+            'rows',
             'payload',
             'current',
             'applied',
@@ -54,6 +57,12 @@ class ProposalSerializer(serializers.ModelSerializer):
     def get_decided_by(self, proposal: AIProposal) -> str | None:
         """Username of the person who approved or rejected it."""
         return _username(proposal.decided_by)
+
+    def get_rows(self, proposal: AIProposal) -> list[dict[str, Any]]:
+        """The suggestion as readable rows: what is there now, what is suggested."""
+        from .. import proposals
+
+        return proposals.rows(proposal)
 
     def get_can_decide(self, proposal: AIProposal) -> bool:
         """May the requesting user approve or reject this proposal?"""
@@ -103,11 +112,23 @@ class JobCreateSerializer(serializers.Serializer):
     """Input for starting a job."""
 
     feature = serializers.CharField(max_length=64)
-    model_id = serializers.IntegerField(min_value=1)
+    # Not needed for a feature with a page of its own, such as the search.
+    model_id = serializers.IntegerField(min_value=1, required=False, allow_null=True, default=None)
     params = serializers.DictField(required=False, default=dict)
 
 
 class ApproveSerializer(serializers.Serializer):
-    """Input for approving a proposal. ``payload`` holds the person's edits."""
+    """Input for approving a proposal.
 
-    payload = serializers.DictField(required=False, allow_null=True, default=None)
+    ``values`` holds the person's edits by row key. ``skip`` lists the row keys
+    to leave out.
+    """
+
+    values = serializers.DictField(
+        child=serializers.CharField(allow_blank=True, trim_whitespace=False),
+        required=False,
+        default=dict,
+    )
+    skip = serializers.ListField(
+        child=serializers.CharField(max_length=64), required=False, default=list
+    )

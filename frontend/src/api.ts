@@ -9,6 +9,8 @@ import type { AxiosInstance } from 'axios';
 const BASE = '/plugin/inventree-ai/';
 
 /** How often a running job is polled, and for how long. */
+const POLL_FAST_MS = 300;
+const POLL_FAST_ROUNDS = 6;
 const POLL_MS = 1000;
 const POLL_LIMIT_MS = 6 * 60 * 1000;
 
@@ -16,9 +18,58 @@ export type FeatureInfo = {
   key: string;
   title: string;
   description: string;
+  /** Label of the button that starts the feature. */
+  action: string;
+  /** How the result is shown. */
+  view: 'proposal' | 'matches' | 'page';
   can_run: boolean;
   enabled?: boolean;
   model_type?: string;
+};
+
+/** One line of a suggestion: what is there now and what is suggested. */
+export type ProposalRow = {
+  key: string;
+  label: string;
+  current: string;
+  proposed: string;
+  editable: boolean;
+  limit: number | null;
+  note: string;
+  optional: boolean;
+};
+
+/** A person's decision on a suggestion: edited values and rows to leave out. */
+export type Decision = {
+  values: Record<string, string>;
+  skip: string[];
+};
+
+/** A part in the result of the duplicate or alternatives check. */
+export type Match = {
+  part_id: number;
+  name: string;
+  description: string;
+  category: string;
+  active: boolean;
+  similarity: number;
+  verdict: string;
+  reasoning: string;
+  linked: boolean;
+  proposal: number | null;
+  in_stock?: number;
+};
+
+/** A part found by the search. */
+export type SearchHit = {
+  part_id: number;
+  name: string;
+  description: string;
+  category: string;
+  active: boolean;
+  reason: string;
+  score: number;
+  in_stock: number;
 };
 
 export type ProposalStatus =
@@ -37,9 +88,7 @@ export type Proposal = {
   confidence: string;
   model_type: string;
   model_id: number;
-  payload: Record<string, string>;
-  current: Record<string, string>;
-  applied: Record<string, string> | null;
+  rows: ProposalRow[];
   status: ProposalStatus;
   error: string;
   created: string;
@@ -54,10 +103,17 @@ export type Job = {
   feature: string;
   status: 'queued' | 'running' | 'done' | 'error';
   result: {
-    proposal: number | null;
+    proposal?: number | null;
     message?: string;
     reasoning?: string;
     confidence?: string;
+    summary?: string;
+    matches?: Match[];
+    ruled_out?: number;
+    query?: string;
+    interpretation?: string;
+    results?: SearchHit[];
+    considered?: number;
   } | null;
   error_code: string;
   error: string;
@@ -137,9 +193,12 @@ export async function getUsage(api: AxiosInstance): Promise<Usage> {
 export async function startJob(
   api: AxiosInstance,
   feature: string,
-  modelId: number
+  modelId: number | null,
+  params: Record<string, unknown> = {}
 ): Promise<Job> {
-  return (await api.post(`${BASE}jobs/`, { feature, model_id: modelId })).data;
+  return (
+    await api.post(`${BASE}jobs/`, { feature, model_id: modelId, params })
+  ).data;
 }
 
 function isFinished(job: Job): boolean {
@@ -157,6 +216,7 @@ export async function waitForJob(
 ): Promise<Job> {
   const started = Date.now();
   let current = job;
+  let rounds = 0;
   while (!isFinished(current)) {
     if (isCancelled()) {
       return current;
@@ -164,7 +224,10 @@ export async function waitForJob(
     if (Date.now() - started > POLL_LIMIT_MS) {
       throw new Error('The job is taking too long. Please try again later.');
     }
-    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    // Most jobs are done within a second or two: look often at first.
+    const wait = rounds < POLL_FAST_ROUNDS ? POLL_FAST_MS : POLL_MS;
+    rounds += 1;
+    await new Promise((resolve) => setTimeout(resolve, wait));
     current = (await api.get(`${BASE}jobs/${job.pk}/`)).data;
   }
   return current;
@@ -189,9 +252,9 @@ export async function listProposals(
 export async function approveProposal(
   api: AxiosInstance,
   id: number,
-  payload: Record<string, string>
+  decision: Decision
 ): Promise<Proposal> {
-  return (await api.post(`${BASE}proposals/${id}/approve/`, { payload })).data;
+  return (await api.post(`${BASE}proposals/${id}/approve/`, decision)).data;
 }
 
 export async function rejectProposal(

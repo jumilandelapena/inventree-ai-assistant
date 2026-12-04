@@ -10,11 +10,12 @@ finished when the API answers.
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
 
 from django.utils import timezone
-from rest_framework.exceptions import NotFound, PermissionDenied
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
 from . import compat, config, features, records, usage
 from .llm import gateway
@@ -56,14 +57,58 @@ def uses_paid_backend() -> bool:
     return config.gateway_config().resolved_backend() != gateway.BACKEND_MOCK
 
 
+@dataclass
+class Run:
+    """What a feature gets when its job runs."""
+
+    job: AIJob
+    # The record the job is about, or ``None`` for a page feature.
+    instance: Any
+    params: dict[str, Any] = field(default_factory=dict)
+    # Filled in by :meth:`ask`.
+    backend: str = ''
+    llm_model: str = ''
+
+    def ask(self, task: str, facts: dict[str, Any]) -> gateway.Result:
+        """Make one model call: check the budget, call, and log tokens and cost.
+
+        A feature may call this more than once, or not at all when the data
+        already answers the question.
+        """
+        request = gateway.Request(
+            task=task,
+            facts=facts,
+            instruction=f'Write in this language: {config.output_language()}.',
+        )
+        if not self.job.input_hash:
+            self.job.input_hash = request.input_hash()
+        if uses_paid_backend() and usage.budget_reached():
+            raise BudgetReached()
+        try:
+            result = gateway.run(request, config.gateway_config())
+        except gateway.GatewayError as exc:
+            # A refused or cut-off answer is still billed.
+            if exc.usage is not None:
+                _record(self.job, exc.backend, exc.model, exc.usage, exc.request_id, exc.code)
+            raise
+        _record(self.job, result.backend, result.model, result.usage, result.request_id)
+        self.backend, self.llm_model = result.backend, result.model
+        return result
+
+
 def start(
-    feature_key: str, user: Any, model_id: Any, params: dict[str, Any] | None = None
+    feature_key: str, user: Any, model_id: Any = None, params: dict[str, Any] | None = None
 ) -> AIJob:
-    """Check that the user may run the feature on the record, then queue a job."""
+    """Check that the user may run the feature, then queue a job."""
     feature = get_enabled_feature(feature_key)
-    instance = records.get_instance(feature.model_type, model_id)
-    if not compat.user_can(user, type(instance), feature.permission):
-        raise PermissionDenied('You do not have permission to run this on the record.')
+    instance = None
+    if feature.model_type:
+        if not model_id:
+            raise ValidationError({'model_id': 'This feature runs on a record. Give its id.'})
+        instance = records.get_instance(feature.model_type, model_id)
+    if not compat.user_can(user, records.model_class(feature.access_model), feature.permission):
+        raise PermissionDenied('You do not have permission to run this.')
+    cleaned = feature.clean_params(params or {}) if feature.clean_params else {}
     if uses_paid_backend() and usage.budget_reached():
         raise BudgetReached()
 
@@ -71,8 +116,8 @@ def start(
         feature=feature.key,
         user=user,
         model_type=feature.model_type,
-        model_id=instance.pk,
-        params=params or {},
+        model_id=instance.pk if instance is not None else None,
+        params=cleaned,
     )
     if compat.offload(RUN_JOB, job.pk, timeout=JOB_TIMEOUT) is False:
         job.mark_error('queue', 'The background task could not be started.')
@@ -91,18 +136,13 @@ def run_job(job_id: int) -> None:
     job = AIJob.objects.get(pk=job_id)
     try:
         feature = get_enabled_feature(job.feature)
-        instance = records.get_instance(job.model_type, job.model_id)
-        request = feature.build(instance, job.params)
-        job.input_hash = request.input_hash()
-        if uses_paid_backend() and usage.budget_reached():
-            raise BudgetReached()
-        result = gateway.run(request, config.gateway_config())
-        _record(job, result.backend, result.model, result.usage, result.request_id)
-        outcome = feature.finish(job, instance, result)
-        job.mark_done(outcome, result.backend, result.model)
-    except gateway.GatewayError as exc:
-        if exc.usage is not None:
-            _record(job, exc.backend, exc.model, exc.usage, exc.request_id, outcome=exc.code)
+        instance = None
+        if feature.model_type:
+            instance = records.get_instance(job.model_type, job.model_id)
+        run = Run(job=job, instance=instance, params=job.params or {})
+        outcome = feature.run(run)
+        job.mark_done(outcome, run.backend, run.llm_model)
+    except (gateway.GatewayError, features.FeatureError) as exc:
         job.mark_error(exc.code, exc.message)
     except (NotFound, Conflict) as exc:
         job.mark_error(exc.default_code, str(exc.detail))

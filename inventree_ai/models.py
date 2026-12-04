@@ -185,6 +185,10 @@ class AIProposal(PluginModel):
     confidence = models.CharField(max_length=10, blank=True)
     model_type = models.CharField(max_length=64)
     model_id = models.PositiveIntegerField()
+    # Tells apart several proposals of one kind for one record (for example
+    # one "link to part X" per X). A new proposal only replaces an undecided
+    # older one in the same slot.
+    slot = models.CharField(max_length=64, blank=True)
     # The suggested values, and the values the record had when it was suggested.
     payload = models.JSONField(default=dict)
     current = models.JSONField(default=dict, blank=True)
@@ -202,3 +206,31 @@ class AIProposal(PluginModel):
     def __str__(self) -> str:
         """Short label for the admin."""
         return f'{self.kind} {self.model_type} {self.model_id} ({self.status})'
+
+
+class AIEmbedding(PluginModel):
+    """The search vector of one record. See :mod:`inventree_ai.embeddings`."""
+
+    class Meta:
+        """Model options."""
+
+        app_label = APP_LABEL
+        verbose_name = _('AI search vector')
+        verbose_name_plural = _('AI search vectors')
+        constraints = [
+            models.UniqueConstraint(
+                fields=['model_type', 'model_id'], name='inventree_ai_embedding_record'
+            )
+        ]
+
+    model_type = models.CharField(max_length=64)
+    model_id = models.PositiveIntegerField()
+    # Hash of the text the vector was built from, to skip unchanged records.
+    text_hash = models.CharField(max_length=64)
+    # Sparse vector as [[bucket, weight], ...].
+    vector = models.JSONField(default=list)
+    updated = models.DateTimeField(auto_now=True)
+
+    def __str__(self) -> str:
+        """Short label for the admin."""
+        return f'{self.model_type} {self.model_id}'
