@@ -24,7 +24,7 @@ export type FeatureInfo = {
   /** Label of the button that starts the feature. */
   action: string;
   /** How the result is shown. */
-  view: 'proposal' | 'matches' | 'page';
+  view: 'proposal' | 'matches' | 'page' | 'advice';
   can_run: boolean;
   enabled?: boolean;
   model_type?: string;
@@ -182,6 +182,59 @@ export type ReportAnswer = Answer & {
   cut?: boolean;
 };
 
+/** How much a finding of an advice feature matters. */
+export type Level = 'high' | 'medium' | 'low';
+
+/** A record a finding points at: InvenTree's name for its kind, and its id. */
+export type RecordLink = { model: string; pk: number };
+
+/** One line below a finding, such as a part a build order waits for. */
+export type AdviceItem = {
+  label: string;
+  link: RecordLink | null;
+  level: Level;
+  text: string;
+};
+
+/** One finding of an advice feature. */
+export type Finding = {
+  key: string;
+  level: Level;
+  title: string;
+  link: RecordLink | null;
+  /** The numbers, stated by the software. */
+  reason: string;
+  /** What they mean, in the model's words. Empty when it was left out. */
+  note: string;
+  /** Label and value pairs, in the order they are shown. */
+  figures: [string, string][];
+  /** A group to filter by, such as the supplier. */
+  tag: string;
+  items: AdviceItem[];
+};
+
+/** The result of an advice feature: findings the software worked out. */
+export type Advice = {
+  headline: string;
+  summary: string;
+  findings: Finding[];
+  /** How many findings there are, of which `findings` may hold only the first. */
+  found: number;
+  listed: number;
+  checked: number;
+  /** How the numbers were worked out. */
+  basis: string[];
+  /** What this person may not view and was therefore not counted. */
+  left_out: string[];
+  /** Sentences of the model that the number check threw away. */
+  dropped: number;
+  /** Suggested purchase orders, as ids of suggestions. */
+  proposals?: number[];
+  can_order?: boolean;
+  /** For one build order: how serious it is as a whole. */
+  level?: Level;
+};
+
 export type ProposalStatus =
   | 'pending'
   | 'approved'
@@ -200,7 +253,13 @@ export type Proposal = {
   model_id: number;
   rows: ProposalRow[];
   /** What approving did, such as the import it prepared. */
-  applied?: { import_session?: number; lines?: number } | null;
+  applied?: {
+    import_session?: number;
+    lines?: number;
+    /** A purchase order that approving created, and its reference. */
+    purchase_order?: number;
+    reference?: string;
+  } | null;
   status: ProposalStatus;
   error: string;
   created: string;
@@ -214,26 +273,28 @@ export type Job = {
   pk: number;
   feature: string;
   status: 'queued' | 'running' | 'done' | 'error';
-  result: {
-    proposal?: number | null;
-    message?: string;
-    reasoning?: string;
-    confidence?: string;
-    summary?: string;
-    matches?: Match[];
-    ruled_out?: number;
-    query?: string;
-    interpretation?: string;
-    results?: SearchHit[];
-    considered?: number;
-    read?: LabelRead;
-    exact?: ExactHit[];
-    new_part?: NewPart | null;
-    can_create?: boolean;
-    document?: { name: string; pages: number; title: string };
-    lines?: number;
-    skipped_lines?: number;
-  } | null;
+  result:
+    | ({
+        proposal?: number | null;
+        message?: string;
+        reasoning?: string;
+        confidence?: string;
+        summary?: string;
+        matches?: Match[];
+        ruled_out?: number;
+        query?: string;
+        interpretation?: string;
+        results?: SearchHit[];
+        considered?: number;
+        read?: LabelRead;
+        exact?: ExactHit[];
+        new_part?: NewPart | null;
+        can_create?: boolean;
+        document?: { name: string; pages: number; title: string };
+        lines?: number;
+        skipped_lines?: number;
+      } & Partial<Advice>)
+    | null;
   error_code: string;
   error: string;
   backend: string;
@@ -299,6 +360,14 @@ export function errorMessage(error: any): string {
     return 'The server took too long to answer. Is the background worker running?';
   }
   return error?.message ?? 'Something went wrong.';
+}
+
+/** The result of an advice feature, when a job's result is one. */
+export function asAdvice(result: Job['result']): Advice | null {
+  if (!result || !Array.isArray(result.findings)) {
+    return null;
+  }
+  return result as Advice;
 }
 
 export async function getStatus(api: AxiosInstance): Promise<Status> {
@@ -398,13 +467,13 @@ export async function waitForJob(
 export async function listProposals(
   api: AxiosInstance,
   modelType: string,
-  modelId: number,
+  modelId: number | null,
   status?: ProposalStatus
 ): Promise<Proposal[]> {
-  const params: Record<string, string | number> = {
-    model_type: modelType,
-    model_id: modelId
-  };
+  const params: Record<string, string | number> = { model_type: modelType };
+  if (modelId !== null) {
+    params.model_id = modelId;
+  }
   if (status) {
     params.status = status;
   }

@@ -433,3 +433,52 @@ class ReportSpec(Out):
             "word had to be interpreted, 'low' when the form is a guess."
         )
     )
+
+
+class AdviceNote(Out):
+    """What one finding means, or what to do about it."""
+
+    key: str = Field(description='The key of the finding, copied exactly from the findings list.')
+    note: str = Field(
+        description=(
+            'One sentence, at most 240 characters: what this finding means for the '
+            'person, or what to do about it. Do not repeat the statement that comes '
+            'with the finding. Any number in it must be a number of that finding, '
+            'written as it is given.'
+        )
+    )
+
+
+class AdviceNotes(Out):
+    """The findings of an advice feature put into words (features 12 to 15)."""
+
+    summary: str = Field(
+        description=(
+            'Two or three sentences for someone who reads nothing else: the overall '
+            'picture and what to deal with first. At most 400 characters. Every '
+            'number in it must be in the facts, written as it is given.'
+        )
+    )
+    notes: list[AdviceNote] = Field(
+        description='One entry per finding, in the order of the findings list.'
+    )
+
+
+class LocationPick(Out):
+    """The stock location that fits a part best (feature 16)."""
+
+    location_id: int = Field(
+        description=(
+            'The id of the best location, copied from the candidates list. Use 0 '
+            'when no candidate is clearly better than the others.'
+        )
+    )
+    reasoning: str = Field(
+        description='One or two sentences on why this place fits, naming the facts used.'
+    )
+    confidence: Confidence = Field(
+        description=(
+            "'high' when one place clearly fits, 'medium' when two are close, "
+            "'low' when the facts say little."
+        )
+    )

@@ -158,7 +158,9 @@ class ProposalListView(AIView):
             raise NotFound('Give a model_type.')
         if not compat.user_can(request.user, records.model_class(model_type), 'view'):
             raise PermissionDenied('You do not have permission to view these records.')
-        found = AIProposal.objects.filter(model_type=model_type)
+        found = AIProposal.objects.filter(model_type=model_type).exclude(
+            kind__in=proposals.hidden_kinds(request.user)
+        )
         if model_id := request.query_params.get('model_id'):
             found = found.filter(model_id=model_id)
         if wanted := request.query_params.get('status'):

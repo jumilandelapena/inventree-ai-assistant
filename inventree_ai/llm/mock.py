@@ -128,6 +128,7 @@ def part_copy(facts: dict[str, Any]) -> dict[str, Any]:
 
 def mocks() -> dict[str, Callable[[dict[str, Any]], dict[str, Any]]]:
     """The mock function of every task, by task key."""
+    from . import mock_advice as advice
     from . import mock_catalogue as catalogue
     from . import mock_documents as documents
     from . import mock_questions as questions
@@ -144,6 +145,11 @@ def mocks() -> dict[str, Callable[[dict[str, Any]], dict[str, Any]]]:
         'bom_mapping': documents.bom_mapping,
         'question_spec': questions.question_spec,
         'report_spec': questions.report_spec,
+        'reorder_notes': advice.reorder_notes,
+        'build_risk_notes': advice.build_risk_notes,
+        'anomaly_notes': advice.anomaly_notes,
+        'bom_notes': advice.bom_notes,
+        'location_pick': advice.location_pick,
     }
 
 

@@ -347,6 +347,37 @@ FACTS = {
         'may_see': ['part', 'stock'],
         'categories': ['Electronics', 'Electronics/Passives/Resistors'],
     },
+    'reorder_notes': {
+        'findings': [
+            {'key': 'part-1', 'title': 'Widget', 'level': 'high', 'codes': ['out']},
+        ]
+    },
+    'build_risk_notes': {
+        'findings': [
+            {'key': 'build-1', 'title': 'BO0001', 'level': 'high', 'codes': ['short']},
+        ]
+    },
+    'anomaly_notes': {
+        'findings': [
+            {
+                'key': 'count_gap-1',
+                'title': 'Widget',
+                'level': 'medium',
+                'codes': ['count_gap'],
+                'kind': 'count_gap',
+                'difference': -20,
+            },
+        ]
+    },
+    'bom_notes': {
+        'findings': [
+            {'key': 'inactive-1', 'title': 'Widget', 'level': 'high', 'codes': ['inactive']},
+        ]
+    },
+    'location_pick': {
+        'part': RESISTOR,
+        'candidates': [{'id': 3, 'path': 'Factory/Shelf A', 'holds_this_part': 40}],
+    },
 }
 
 

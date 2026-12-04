@@ -6,7 +6,8 @@ import {
   Group,
   Stack,
   Text,
-  Textarea
+  Textarea,
+  TextInput
 } from '@mantine/core';
 import { IconArrowRight, IconCheck, IconX } from '@tabler/icons-react';
 import { useState } from 'react';
@@ -21,8 +22,17 @@ const CONFIDENCE_COLOR: Record<string, string> = {
 
 /** Kinds of suggestion where approving does something other than saving. */
 const APPROVE_LABEL: Record<string, string> = {
-  'bom.import': 'Approve and open import'
+  'bom.import': 'Approve and open import',
+  'purchase_order.create': 'Approve and create draft order'
 };
+
+/** Up to this many characters a value is a number or a code, not a text. */
+const SHORT_VALUE = 20;
+
+/** A row whose value is short gets a small field next to its label. */
+function isShort(row: ProposalRow): boolean {
+  return row.editable && row.limit !== null && row.limit <= SHORT_VALUE;
+}
 
 function tooLong(row: ProposalRow, value: string): boolean {
   return row.limit !== null && value.length > row.limit;
@@ -96,25 +106,53 @@ export function ProposalCard({
         {proposal.rows.map((row) => {
           const use = !skipped.includes(row.key);
           const value = values[row.key] ?? '';
+          const label = row.optional ? (
+            <Checkbox
+              size='sm'
+              fw={500}
+              label={row.label}
+              aria-label={`Include ${row.label.toLowerCase()}`}
+              checked={use}
+              disabled={locked}
+              onChange={(event) => toggle(row.key, event.currentTarget.checked)}
+            />
+          ) : (
+            <Text size='sm' fw={500}>
+              {row.label}
+            </Text>
+          );
+          if (isShort(row)) {
+            return (
+              <Stack gap={2} key={row.key} data-testid={`ai-row-${row.key}`}>
+                <Group justify='space-between' wrap='nowrap' gap='md'>
+                  {label}
+                  <TextInput
+                    aria-label={`Suggested ${row.label.toLowerCase()}`}
+                    size='xs'
+                    w={110}
+                    style={{ flexShrink: 0 }}
+                    disabled={locked || !use}
+                    value={value}
+                    error={use && tooLong(row, value)}
+                    onChange={(event) =>
+                      setValues({
+                        ...values,
+                        [row.key]: event.currentTarget.value
+                      })
+                    }
+                  />
+                </Group>
+                {row.note && (
+                  <Text size='xs' c='dimmed' fs='italic'>
+                    {row.note}
+                  </Text>
+                )}
+              </Stack>
+            );
+          }
           return (
             <Stack gap={4} key={row.key} data-testid={`ai-row-${row.key}`}>
-              {row.optional ? (
-                <Checkbox
-                  size='sm'
-                  fw={500}
-                  label={row.label}
-                  aria-label={`Include ${row.label.toLowerCase()}`}
-                  checked={use}
-                  disabled={locked}
-                  onChange={(event) =>
-                    toggle(row.key, event.currentTarget.checked)
-                  }
-                />
-              ) : (
-                <Text size='sm' fw={500}>
-                  {row.label}
-                </Text>
-              )}
+              {label}
               {row.current !== null && (
                 <Text size='sm' c='dimmed'>
                   Now: {row.current || '(empty)'}
@@ -178,7 +216,9 @@ export function ProposalCard({
           </Group>
         ) : (
           <Text size='sm' c='dimmed'>
-            You need permission to edit this record to approve the suggestion.
+            {proposal.kind === 'purchase_order.create'
+              ? 'You need permission to add purchase orders to approve this.'
+              : 'You need permission to edit this record to approve the suggestion.'}
           </Text>
         )}
       </Stack>

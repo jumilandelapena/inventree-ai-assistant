@@ -18,6 +18,7 @@ from .. import config
 VIEW_PROPOSAL = 'proposal'  # a suggestion card to approve or reject
 VIEW_MATCHES = 'matches'  # a list of parts with a verdict, plus suggestion cards
 VIEW_PAGE = 'page'  # a page of its own
+VIEW_ADVICE = 'advice'  # findings with an explanation, nothing to approve
 
 # What a feature needs from the person before it starts.
 INPUT_NONE = ''
@@ -110,6 +111,8 @@ class Feature:
 def registry() -> dict[str, Feature]:
     """All features by key, in display order. Imported lazily to keep start-up light."""
     from . import (
+        bom_check,
+        build_risk,
         part_alternatives,
         part_bom_import,
         part_category,
@@ -119,24 +122,33 @@ def registry() -> dict[str, Feature]:
         part_parameters,
         part_photo,
         part_search,
+        reorder_advice,
+        stock_anomalies,
+        stock_location,
         stock_question,
         stock_report,
     )
 
-    modules = (
-        part_description,
-        part_category,
-        part_parameters,
-        part_datasheet,
-        part_duplicates,
-        part_alternatives,
-        part_bom_import,
-        part_search,
-        part_photo,
-        stock_question,
-        stock_report,
+    found = (
+        part_description.FEATURE,
+        part_category.FEATURE,
+        part_parameters.FEATURE,
+        part_datasheet.FEATURE,
+        part_duplicates.FEATURE,
+        part_alternatives.FEATURE,
+        stock_location.FEATURE,
+        part_bom_import.FEATURE,
+        bom_check.FEATURE,
+        part_search.FEATURE,
+        part_photo.FEATURE,
+        stock_question.FEATURE,
+        stock_report.FEATURE,
+        reorder_advice.FEATURE,
+        build_risk.FEATURE_ALL,
+        stock_anomalies.FEATURE,
+        build_risk.FEATURE,
     )
-    return {module.FEATURE.key: module.FEATURE for module in modules}
+    return {feature.key: feature for feature in found}
 
 
 def get(key: str) -> Feature | None:

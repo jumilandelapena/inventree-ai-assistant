@@ -15,9 +15,11 @@ its own.
 
 ## What it does today
 
-Version 0.4.0 has eleven features. Nine are about parts, and three of
+Version 0.5.0 has sixteen features. Eleven are about parts, and three of
 those read a file: a PDF, a photo or a spreadsheet. Two answer questions
-about the whole inventory in plain words.
+about the whole inventory in plain words. Three look at the whole inventory
+and give advice: what to order, which build orders are held up, and where
+the stock does not add up.
 
 On the **AI Assistant** panel of a part:
 
@@ -46,6 +48,14 @@ On the **AI Assistant** panel of a part:
   is the part, the quantity, the reference and the note. When you approve,
   InvenTree's own import screen opens with the columns already matched. You
   check the lines there and import them. The assistant writes no BOM line.
+- **BOM check** (on assemblies). Looks for the mistakes InvenTree lets
+  through: a component that is no longer active, a quantity of zero, three
+  reference designators for a quantity of two, a template that allows no
+  variants, a bought component with no supplier. Each finding says what is
+  wrong and what to do about it.
+- **Storage location.** Suggests where new stock of the part should go by
+  default: where the part already is, where parts of its category are kept,
+  or the place its category names. You approve it like any other change.
 
 On its own page, **AI Search** in the top bar:
 
@@ -98,6 +108,43 @@ records you may view.
 | A number over time | The shares of a whole |
 | ![A report as a line over time](docs/img/ask-report-line.png) | ![A report as one bar split into parts](docs/img/ask-report-share.png) |
 
+On its own page, **AI Advisor** in the top bar:
+
+- **What to order.** Lists the parts that will run short before a delivery
+  can arrive, the most urgent first, each with its numbers: stock, use per
+  day, how long it lasts, the delivery time and how much to order. Below
+  the summary there is one suggested purchase order per supplier. Change a
+  quantity or leave a line out, approve, and InvenTree has a new *draft*
+  order. Nothing is placed.
+- **Build orders at risk.** Lists the open build orders that cannot get
+  their parts, and for each the lines that hold it up: short, waiting for
+  a delivery, or in stock but not set aside. The same check is on the
+  **AI Assistant** panel of every build order.
+- **Stock that does not add up.** Reads the stock history and points at
+  what does not fit: a count far off the books, counts that keep coming up
+  a little short, one removal many times the usual size, use that jumped
+  or stopped.
+
+The numbers on this page are worked out by the plugin, not by the model.
+The assistant writes one sentence per finding and a summary, and those
+are checked before you see them (see
+[Advice](#advice-the-plugin-does-the-sums-the-model-explains-them)).
+
+![What to order, with a suggested purchase order](docs/img/advisor-reorder.png)
+
+| | |
+| --- | --- |
+| The parts to order from one supplier, and how it was worked out | Build orders that are held up |
+| ![Reorder findings](docs/img/advisor-findings.png) | ![Build orders at risk](docs/img/advisor-builds.png) |
+| Stock that does not add up | The risk of one build order, on its page |
+| ![Stock anomalies](docs/img/advisor-anomalies.png) | ![Build risk on a build order](docs/img/build-risk.png) |
+| BOM check on an assembly | A suggested storage location |
+| ![BOM check](docs/img/bom-check.png) | ![Storage location](docs/img/location.png) |
+
+The InvenTree demo dataset has almost no recent stock movements. To see
+this page with something to say, book a little history first (on a demo
+database only, see [demo/](demo/README.md)).
+
 Everything a feature needs is in place and tested:
 
 - background jobs, so a slow model call never blocks the page
@@ -117,8 +164,8 @@ on its own.
 | 0.1.0 | Foundation | Part description and keywords |
 | 0.2.0 | Parts | Category, parameters, duplicates, alternatives, search in plain words |
 | 0.3.0 | Documents | Data sheet reader, photo to part, messy BOM import |
-| **0.4.0** (this release) | Questions | Plain-English stock questions and reports |
-| 0.5.0 | Advice | Reorder advisor, build risk, stock anomalies, BOM check, storage location |
+| 0.4.0 | Questions | Plain-English stock questions and reports |
+| **0.5.0** (this release) | Advice | Reorder advisor, build risk, stock anomalies, BOM check, storage location |
 | 0.6.0 | Orders | Quote to purchase order, email to sales order, order status, return triage |
 | 0.7.0 | Operations | Packing slip receiving, weekly digest, history summary, template drafts, build checklist |
 | 0.8.0 | Agent | Chat assistant with read tools and propose-only write tools |
@@ -136,7 +183,8 @@ Six rules hold for every feature.
    suggestion was made is not overwritten: the approval is refused for it.
    Where InvenTree already has a screen for the job, the assistant hands
    over to it: a BOM import ends on InvenTree's import screen and a part
-   found on a photo ends in InvenTree's new-part form.
+   found on a photo ends in InvenTree's new-part form. A suggested purchase
+   order becomes a draft in InvenTree, which a person still has to place.
 2. **Every model call is a background job.** InvenTree's web client gives up
    on a request after five seconds. The API only queues a job; InvenTree's
    worker runs it; the panel polls until it is done. A job runs exactly once.
@@ -147,7 +195,10 @@ Six rules hold for every feature.
    *view* role is enough for it. An uploaded file can only be used by the
    person who uploaded it. A question is answered only from the kinds of
    record the person may view: someone without the purchase order role
-   gets no purchase orders, however the question is put.
+   gets no purchase orders, however the question is put. Advice works the
+   same way: what a person may not view is not counted, and the page says
+   what was left out. A suggested purchase order can only be seen with the
+   *view* role for purchase orders and approved with the *add* role.
 4. **Mock by default.** With no API key, a built-in mock answers from simple
    rules. It is free, needs no network, gives the same answer for the same
    input, and passes the same schema checks as the real model. Every test and
@@ -242,6 +293,54 @@ library). Their colours are a fixed set that was checked for
 colour-blind readers on the light and on the dark theme. A chart can be
 read with the keyboard, and its numbers are one click away as a table.
 
+### Advice: the plugin does the sums, the model explains them
+
+A language model is good with words and unreliable with arithmetic. So the
+five advice features split the work.
+
+**The plugin works out every number**, in plain Python with tests:
+
+- *What to order.* Use per day is what left stock in the last 90 days
+  (built in, shipped, removed by hand), read from InvenTree's stock
+  history. Free stock is what is in stock minus what open build and sales
+  orders still need. A part is listed when free stock plus what is on
+  order is less than the use during one delivery time plus a reserve. The
+  delivery time is the usual time the supplier's completed orders took,
+  or a default when there are fewer than two. The suggested quantity
+  covers the delivery time and 30 days more, rounded up to whole packs.
+- *Build orders at risk.* Free stock and open purchase orders are handed
+  out to the open build orders in the order they are due. A line that
+  gets nothing is short, a line that gets a delivery is waiting, and a
+  line whose stock is there but not set aside is said to be just that.
+- *Stock that does not add up.* Fixed rules on counts and removals, such
+  as "a count 10% or more off the books" and "a removal four times the
+  usual size of this part".
+- *BOM check.* One rule per kind of mistake.
+
+Under every result, **How this was worked out** lists the rules with the
+numbers that were used. The days are settings.
+
+**The model gets the finished findings** and writes one sentence for each,
+plus a short summary: what it means and what to do first. It gets no
+other data and decides nothing.
+
+**Its words are checked.** Every number in a sentence of the model must be
+in the facts of the finding it is about. A sentence with a number from
+nowhere is thrown away, and the page says how many were. The plain
+statement of the numbers, which the plugin writes itself, is always
+shown. So a made-up figure cannot reach the page, and without the model
+the advice is still complete.
+
+The storage location is the one judgement call among the five. There the
+model picks from a list of real locations with what each holds, and the
+pick is a proposal a person approves.
+
+What this is not: a forecast. It looks at steady use and knows nothing
+of seasons or trends. For stock levels predicted over time, InvenTree's
+own [stock forecasting plugin](https://github.com/inventree/inventree-stock-forecasting)
+is the tool. This feature answers a narrower question: what belongs on
+the next order.
+
 ### Reading files
 
 A file is checked before it is stored or sent, and a file that is too large
@@ -270,7 +369,7 @@ You need InvenTree **1.7 or newer** with plugins enabled.
 2. Add this line to your `plugins.txt` and install it:
 
    ```
-   inventree-ai-assistant @ https://github.com/jumilandelapena/inventree-ai-assistant/releases/download/v0.4.0/inventree_ai_assistant-0.4.0-py3-none-any.whl
+   inventree-ai-assistant @ https://github.com/jumilandelapena/inventree-ai-assistant/releases/download/v0.5.0/inventree_ai_assistant-0.5.0-py3-none-any.whl
    ```
 
    ```bash
@@ -286,7 +385,7 @@ You need InvenTree **1.7 or newer** with plugins enabled.
    ```
 
 5. Open any part. The **AI Assistant** panel is in the list on the left, and
-   **AI Search** and **AI Ask** are in the top bar.
+   **AI Search**, **AI Ask** and **AI Advisor** are in the top bar.
 
 It now runs on the mock backend. For real answers, add a Claude API key in the
 plugin's settings, or set the `ANTHROPIC_API_KEY` environment variable for the
@@ -321,6 +420,15 @@ cost.
 | Feature: BOM import | on | Match the columns of a parts list for the import of a BOM. |
 | Feature: questions | on | Ask about parts, stock and orders in plain words, on the AI Ask page. |
 | Feature: reports | on | Ask for a figure or a breakdown and get a chart, on the AI Ask page. |
+| Feature: what to order | on | Parts that will run short, with a suggested purchase order per supplier, on the AI Advisor page. |
+| Feature: build orders at risk | on | Build orders that cannot be finished and what holds them up, on the AI Advisor page and on each build order. |
+| Feature: stock that does not add up | on | Counts and removals that do not fit the history of their part, on the AI Advisor page. |
+| Feature: BOM check | on | Look for mistakes in the bill of materials of an assembly. |
+| Feature: storage location | on | Suggest where new stock of a part should be put by default. |
+| Advice: days of use to look at | 90 | The reorder advice works out the use per day over this many days. |
+| Advice: default delivery time | 14 | In days. Used for a supplier with fewer than two completed purchase orders to learn the delivery time from. |
+| Advice: reserve | 7 | Days of use kept as a reserve when a part has no minimum stock, or a smaller one. |
+| Advice: how long an order should last | 30 | A suggested order covers the delivery time plus this many days. |
 
 A feature that is switched off disappears from the interface, and its
 endpoint answers "not found".
@@ -349,6 +457,12 @@ endpoint answers "not found".
   names, and only those the person may view. No part, no stock level, no
   price and no order leaves the server. The answer is worked out in your
   database and is never sent to the model.
+- An advice check sends its findings, not the inventory: at most 40 per
+  check, each with the name of the part or build order and the numbers of
+  that one finding (stock, use, what is missing, dates), and for an order
+  the name of the supplier. With nothing to report, nothing is sent. The
+  storage location sends the part's facts and at most 30 locations, each
+  with its path, description, type and how much it holds.
 - Each call is logged with its input, output and cached tokens, the request
   id, and the cost worked out from the price table.
 - Requests use structured output, so the answer is always valid JSON of a
@@ -389,6 +503,14 @@ cd frontend
 INVENTREE_URL=http://localhost npm run e2e
 ```
 
+The browser tests of the AI Advisor page need some recent stock history,
+which the demo dataset lacks. Book it once (on a demo database only, it
+changes stock levels), and run it again when the tests are run weeks later:
+
+```bash
+docker compose exec -T inventree-server sh -c "cd src/backend/InvenTree && python manage.py shell" < demo/seed_history.py
+```
+
 No test needs an API key or the network. CI runs all of the above except the
 browser tests, on InvenTree `stable` (must pass) and `latest` (early warning).
 
@@ -404,6 +526,9 @@ inventree_ai/
   facts.py       what is sent about a part
   specs.py       the form a question becomes, and the checks on it (pure Python)
   queries.py     runs a checked form with the ORM, after the permission check
+  forecast.py    the sums of the advice: reorder, build risk, anomalies (pure Python)
+  bomrules.py    the checks on a bill of materials (pure Python)
+  advice.py      reads stock, orders and the stock history for those sums
   files.py       checks on PDFs, photos and spreadsheets (size, type, pages)
   tables.py      reads CSV, TSV and Excel into rows
   documents.py   uploads: who owns them, when they are deleted
@@ -413,9 +538,10 @@ inventree_ai/
   api/           REST endpoints under /plugin/inventree-ai/
   tests/         tests that run inside InvenTree
 frontend/        React panel, search page, ask page with its charts,
-                 dashboard item, settings page, Playwright tests
+                 advisor page, dashboard item, settings page, Playwright tests
 tests_pure/      tests with no Django
-demo/            sample files for the features that read a file
+demo/            sample files for the features that read a file, and a
+                 script that gives the demo dataset some stock history
 ```
 
 ## Remove

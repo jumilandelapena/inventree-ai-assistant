@@ -165,6 +165,78 @@ class InvenTreeAI(AppMixin, SettingsMixin, UrlsMixin, UserInterfaceMixin, InvenT
             'validator': bool,
             'default': True,
         },
+        'FEATURE_REORDER': {
+            'name': 'Feature: what to order',
+            'description': (
+                'Parts that will run short, with a suggested purchase order per '
+                'supplier, on the AI Advisor page.'
+            ),
+            'validator': bool,
+            'default': True,
+        },
+        'FEATURE_BUILD_RISK': {
+            'name': 'Feature: build orders at risk',
+            'description': (
+                'Build orders that cannot be finished and what holds them up, on the '
+                'AI Advisor page and on each build order.'
+            ),
+            'validator': bool,
+            'default': True,
+        },
+        'FEATURE_ANOMALIES': {
+            'name': 'Feature: stock that does not add up',
+            'description': (
+                'Counts and removals that do not fit the history of their part, on the '
+                'AI Advisor page.'
+            ),
+            'validator': bool,
+            'default': True,
+        },
+        'FEATURE_BOM_CHECK': {
+            'name': 'Feature: BOM check',
+            'description': 'Look for mistakes in the bill of materials of an assembly.',
+            'validator': bool,
+            'default': True,
+        },
+        'FEATURE_LOCATION': {
+            'name': 'Feature: storage location',
+            'description': 'Suggest where new stock of a part should be put by default.',
+            'validator': bool,
+            'default': True,
+        },
+        'ADVICE_WINDOW_DAYS': {
+            'name': 'Advice: days of use to look at',
+            'description': 'The reorder advice works out the use per day over this many days.',
+            'units': 'days',
+            'validator': [int, MinValueValidator(7)],
+            'default': 90,
+        },
+        'ADVICE_LEAD_DAYS': {
+            'name': 'Advice: default delivery time',
+            'description': (
+                'Used for a supplier with fewer than two completed purchase orders to '
+                'learn the delivery time from.'
+            ),
+            'units': 'days',
+            'validator': [int, MinValueValidator(1)],
+            'default': 14,
+        },
+        'ADVICE_SAFETY_DAYS': {
+            'name': 'Advice: reserve',
+            'description': (
+                'Days of use kept as a reserve when a part has no minimum stock, or a smaller one.'
+            ),
+            'units': 'days',
+            'validator': [int, MinValueValidator(0)],
+            'default': 7,
+        },
+        'ADVICE_COVER_DAYS': {
+            'name': 'Advice: how long an order should last',
+            'description': 'A suggested order covers the delivery time plus this many days.',
+            'units': 'days',
+            'validator': [int, MinValueValidator(1)],
+            'default': 30,
+        },
     }
 
     def setup_urls(self) -> list:
@@ -232,6 +304,12 @@ class InvenTreeAI(AppMixin, SettingsMixin, UrlsMixin, UserInterfaceMixin, InvenT
     PAGES = (
         ('search', 'AI Search', 'Search.js:RenderInvenTreeAISearch', ('part_search', 'part_photo')),
         ('ask', 'AI Ask', 'Ask.js:RenderInvenTreeAIAsk', ('stock_question', 'stock_report')),
+        (
+            'advisor',
+            'AI Advisor',
+            'Advisor.js:RenderInvenTreeAIAdvisor',
+            ('reorder_advice', 'build_risk_all', 'stock_anomalies'),
+        ),
     )
 
     def _pages(self, request: Any) -> list[tuple[str, str, str]]:
@@ -248,7 +326,7 @@ class InvenTreeAI(AppMixin, SettingsMixin, UrlsMixin, UserInterfaceMixin, InvenT
         return shown
 
     def get_ui_navigation_items(self, request: Any, context: dict, **kwargs: Any) -> list[dict]:
-        """Add "AI Search" and "AI Ask" to InvenTree's navigation."""
+        """Add the plugin's pages to InvenTree's navigation."""
         return [
             {
                 'key': f'inventree-ai-{path}',
@@ -260,7 +338,7 @@ class InvenTreeAI(AppMixin, SettingsMixin, UrlsMixin, UserInterfaceMixin, InvenT
         ]
 
     def get_ui_routes(self, request: Any, context: dict, **kwargs: Any) -> list[dict]:
-        """The pages, at /web/plugin/inventree-ai/search and .../ask."""
+        """The pages, at /web/plugin/inventree-ai/search, .../ask and .../advisor."""
         return [
             {
                 'key': f'inventree-ai-{path}',
