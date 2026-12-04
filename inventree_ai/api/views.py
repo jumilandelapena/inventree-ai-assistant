@@ -5,12 +5,24 @@ from __future__ import annotations
 from typing import Any
 
 from rest_framework import permissions, status
-from rest_framework.exceptions import NotFound, PermissionDenied
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
+from rest_framework.parsers import MultiPartParser
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .. import PLUGIN_VERSION, compat, config, features, jobs, proposals, records, usage
+from .. import (
+    PLUGIN_VERSION,
+    compat,
+    config,
+    documents,
+    features,
+    files,
+    jobs,
+    proposals,
+    records,
+    usage,
+)
 from ..models import AIJob, AIProposal
 from .serializers import (
     ApproveSerializer,
@@ -85,6 +97,49 @@ class JobListView(AIView):
         )
         return Response(
             JobSerializer(job, context={'request': request}).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class UploadView(AIView):
+    """Take a file for a feature that reads one: a photo or a spreadsheet."""
+
+    parser_classes = [MultiPartParser]
+
+    def post(self, request: Request) -> Response:
+        """Check the file and store it. The answer holds the id a job is started with."""
+        feature = jobs.get_enabled_feature(str(request.data.get('feature') or ''))
+        if not feature.upload:
+            raise ValidationError({'feature': 'This feature does not take a file.'})
+        if not compat.user_can(
+            request.user, records.model_class(feature.access_model), feature.permission
+        ):
+            raise PermissionDenied('You do not have permission to use this.')
+        upload = request.FILES.get('file')
+        if upload is None:
+            raise ValidationError({'file': 'Choose a file.'})
+        limit = documents.LIMITS[feature.upload]
+        if upload.size > limit:
+            # Refused before a single byte is read into memory.
+            raise ValidationError(
+                {
+                    'file': (
+                        f'The file is {files.megabytes(upload.size)}. The limit is '
+                        f'{files.megabytes(limit)}.'
+                    )
+                }
+            )
+        try:
+            document = documents.accept(feature.upload, upload.name, upload.read(), request.user)
+        except files.FileProblem as exc:
+            raise ValidationError({'file': exc.message}) from exc
+        return Response(
+            {
+                'pk': document.pk,
+                'kind': document.kind,
+                'name': document.name,
+                'size': document.size,
+            },
             status=status.HTTP_201_CREATED,
         )
 

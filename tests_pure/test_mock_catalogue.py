@@ -1,6 +1,6 @@
 import pytest
 
-from inventree_ai.llm import gateway, mock
+from inventree_ai.llm import fixtures, gateway, mock
 from inventree_ai.llm import mock_catalogue as catalogue
 from inventree_ai.llm.tasks import TASKS
 
@@ -322,6 +322,19 @@ FACTS = {
     'duplicate_check': {'part': RESISTOR, 'candidates': [candidate(900, 'R 100K 0603 1%')]},
     'alternatives': {'part': RESISTOR, 'candidates': [candidate(45, 'R_10K_0603_1%')]},
     'search_ranking': {'query': 'resistor 0603', 'candidates': SHELF},
+    'datasheet_values': {
+        'part': {'name': 'C_10uF_0805', 'description': 'Ceramic capacitor'},
+        'templates': TEMPLATES,
+        '_files': [{'sha256': fixtures.DATASHEET_CAPACITOR}],
+    },
+    'label_reading': {'_files': [{'sha256': fixtures.LABEL_CAPACITOR}]},
+    'bom_mapping': {
+        'rows': [['Part Number', 'Qty'], ['R_10K_0603_1%', '2']],
+        'fields': [
+            {'field': 'sub_part', 'label': 'Component', 'lookup_fields': ['pk', 'name']},
+            {'field': 'raw_amount', 'label': 'Amount'},
+        ],
+    },
 }
 
 

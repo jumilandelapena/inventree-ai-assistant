@@ -19,6 +19,11 @@ const CONFIDENCE_COLOR: Record<string, string> = {
   low: 'gray'
 };
 
+/** Kinds of suggestion where approving does something other than saving. */
+const APPROVE_LABEL: Record<string, string> = {
+  'bom.import': 'Approve and open import'
+};
+
 function tooLong(row: ProposalRow, value: string): boolean {
   return row.limit !== null && value.length > row.limit;
 }
@@ -110,9 +115,11 @@ export function ProposalCard({
                   {row.label}
                 </Text>
               )}
-              <Text size='sm' c='dimmed'>
-                Now: {row.current || '(empty)'}
-              </Text>
+              {row.current !== null && (
+                <Text size='sm' c='dimmed'>
+                  Now: {row.current || '(empty)'}
+                </Text>
+              )}
               {row.editable ? (
                 <Textarea
                   aria-label={`Suggested ${row.label.toLowerCase()}`}
@@ -166,7 +173,7 @@ export function ProposalCard({
               disabled={invalid}
               onClick={approve}
             >
-              Approve and save
+              {APPROVE_LABEL[proposal.kind] ?? 'Approve and save'}
             </Button>
           </Group>
         ) : (

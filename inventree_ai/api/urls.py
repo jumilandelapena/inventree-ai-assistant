@@ -6,6 +6,7 @@ from . import views
 
 urlpatterns = [
     path('status/', views.StatusView.as_view(), name='status'),
+    path('uploads/', views.UploadView.as_view(), name='upload'),
     path('jobs/', views.JobListView.as_view(), name='job-list'),
     path('jobs/<int:pk>/', views.JobDetailView.as_view(), name='job-detail'),
     path('proposals/', views.ProposalListView.as_view(), name='proposal-list'),

@@ -129,6 +129,7 @@ def part_copy(facts: dict[str, Any]) -> dict[str, Any]:
 def mocks() -> dict[str, Callable[[dict[str, Any]], dict[str, Any]]]:
     """The mock function of every task, by task key."""
     from . import mock_catalogue as catalogue
+    from . import mock_documents as documents
 
     return {
         'part_copy': part_copy,
@@ -137,9 +138,19 @@ def mocks() -> dict[str, Callable[[dict[str, Any]], dict[str, Any]]]:
         'duplicate_check': catalogue.duplicate_check,
         'alternatives': catalogue.alternatives,
         'search_ranking': catalogue.search_ranking,
+        'datasheet_values': documents.datasheet_values,
+        'label_reading': documents.label_reading,
+        'bom_mapping': documents.bom_mapping,
     }
 
 
 def answer(task_key: str, request: Any) -> dict[str, Any]:
-    """The mock's raw answer for one request (validated by the gateway)."""
-    return mocks()[task_key](request.facts)
+    """The mock's raw answer for one request (validated by the gateway).
+
+    The mock cannot read a file. It is told the name and SHA-256 of each
+    attached file instead, under ``_files``.
+    """
+    facts = request.facts
+    if request.files:
+        facts = {**facts, '_files': [part.summary() for part in request.files]}
+    return mocks()[task_key](facts)

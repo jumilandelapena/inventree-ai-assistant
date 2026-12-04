@@ -7,9 +7,7 @@ import {
   Badge,
   Button,
   Group,
-  Paper,
   Stack,
-  Table,
   Text,
   TextInput,
   Title
@@ -31,9 +29,11 @@ import {
   startJob,
   waitForJob
 } from './api';
-import { PartLink } from './components/PartLink';
+import { HitTable } from './components/HitTable';
+import { PhotoSearch } from './components/PhotoSearch';
 
 const FEATURE = 'part_search';
+const PHOTO_FEATURE = 'part_photo';
 
 const EXAMPLES = [
   '100nF capacitor 0603',
@@ -43,8 +43,9 @@ const EXAMPLES = [
 ];
 
 /**
- * A page to search parts in plain words. A text index picks candidates, the
- * model keeps the ones that really match and says why.
+ * A page to find parts: by a description in plain words, or by a photo of a
+ * label. A text index picks candidates, the model keeps the ones that really
+ * match and says why.
  */
 function InvenTreeAISearch({
   context
@@ -113,6 +114,13 @@ function InvenTreeAISearch({
   };
 
   const hits = result?.results ?? [];
+  // Until the status is known, the search is shown as usual.
+  const usable = (key: string) =>
+    status?.features.find(
+      (feature) => feature.key === key && feature.enabled && feature.can_run
+    );
+  const searchOn = status === null || usable(FEATURE) !== undefined;
+  const photo = usable(PHOTO_FEATURE);
 
   return (
     <Stack gap='md' p='md' maw={1100} mx='auto' data-testid='ai-search'>
@@ -132,50 +140,54 @@ function InvenTreeAISearch({
           </Badge>
         )}
       </Group>
-      <Text size='sm' c='dimmed'>
-        Describe the part in your own words: what it is, and any value, size or
-        package you need.
-      </Text>
-      <form onSubmit={submit}>
-        <Group wrap='nowrap' align='flex-start'>
-          <TextInput
-            style={{ flex: 1 }}
-            aria-label='Search parts in plain words'
-            placeholder='5 V regulator in SOT-23'
-            maxLength={200}
-            value={query}
-            disabled={working}
-            onChange={(event) => setQuery(event.currentTarget.value)}
-          />
-          <Button
-            type='submit'
-            loading={working}
-            leftSection={<IconSearch size={16} />}
-          >
-            Search
-          </Button>
-        </Group>
-      </form>
-      <Group gap='xs'>
-        <Text size='sm' c='dimmed'>
-          Try:
-        </Text>
-        {EXAMPLES.map((example) => (
-          <Button
-            key={example}
-            size='compact-sm'
-            variant='light'
-            color='gray'
-            disabled={working}
-            onClick={() => {
-              setQuery(example);
-              search(example);
-            }}
-          >
-            {example}
-          </Button>
-        ))}
-      </Group>
+      {searchOn && (
+        <>
+          <Text size='sm' c='dimmed'>
+            Describe the part in your own words: what it is, and any value, size
+            or package you need.
+          </Text>
+          <form onSubmit={submit}>
+            <Group wrap='nowrap' align='flex-start'>
+              <TextInput
+                style={{ flex: 1 }}
+                aria-label='Search parts in plain words'
+                placeholder='5 V regulator in SOT-23'
+                maxLength={200}
+                value={query}
+                disabled={working}
+                onChange={(event) => setQuery(event.currentTarget.value)}
+              />
+              <Button
+                type='submit'
+                loading={working}
+                leftSection={<IconSearch size={16} />}
+              >
+                Search
+              </Button>
+            </Group>
+          </form>
+          <Group gap='xs'>
+            <Text size='sm' c='dimmed'>
+              Try:
+            </Text>
+            {EXAMPLES.map((example) => (
+              <Button
+                key={example}
+                size='compact-sm'
+                variant='light'
+                color='gray'
+                disabled={working}
+                onClick={() => {
+                  setQuery(example);
+                  search(example);
+                }}
+              >
+                {example}
+              </Button>
+            ))}
+          </Group>
+        </>
+      )}
       {status?.budget_reached && (
         <Alert color='yellow' title='Monthly budget reached'>
           An administrator can raise the budget in the plugin settings.
@@ -201,54 +213,7 @@ function InvenTreeAISearch({
               {result.message}
             </Alert>
           )}
-          {hits.length > 0 && (
-            <Paper withBorder>
-              <Table verticalSpacing='xs' highlightOnHover>
-                <Table.Thead>
-                  <Table.Tr>
-                    <Table.Th>Part</Table.Th>
-                    <Table.Th>Category</Table.Th>
-                    <Table.Th style={{ textAlign: 'right' }}>In stock</Table.Th>
-                    <Table.Th>Why it matches</Table.Th>
-                  </Table.Tr>
-                </Table.Thead>
-                <Table.Tbody>
-                  {hits.map((hit) => (
-                    <Table.Tr key={hit.part_id} data-testid='ai-search-hit'>
-                      <Table.Td>
-                        <Stack gap={0}>
-                          <Group gap='xs'>
-                            <PartLink
-                              context={context}
-                              partId={hit.part_id}
-                              name={hit.name}
-                            />
-                            {!hit.active && (
-                              <Badge variant='outline' color='gray' size='sm'>
-                                Inactive
-                              </Badge>
-                            )}
-                          </Group>
-                          <Text size='xs' c='dimmed'>
-                            {hit.description}
-                          </Text>
-                        </Stack>
-                      </Table.Td>
-                      <Table.Td>
-                        <Text size='sm'>{hit.category}</Text>
-                      </Table.Td>
-                      <Table.Td style={{ textAlign: 'right' }}>
-                        <Text size='sm'>{hit.in_stock}</Text>
-                      </Table.Td>
-                      <Table.Td>
-                        <Text size='sm'>{hit.reason}</Text>
-                      </Table.Td>
-                    </Table.Tr>
-                  ))}
-                </Table.Tbody>
-              </Table>
-            </Paper>
-          )}
+          {hits.length > 0 && <HitTable context={context} hits={hits} />}
           {hits.length > 0 && (
             <Text size='xs' c='dimmed'>
               {hits.length} of {result.considered ?? hits.length} candidates
@@ -257,6 +222,7 @@ function InvenTreeAISearch({
           )}
         </Stack>
       )}
+      {photo && <PhotoSearch context={context} feature={photo} />}
     </Stack>
   );
 }

@@ -45,7 +45,8 @@ class Row:
 
     key: str
     label: str
-    current: str
+    # ``None`` when there is no "now" to compare with (a new link, a column).
+    current: str | None
     proposed: str
     # The person may change the suggested text before approving.
     editable: bool = False
@@ -72,7 +73,11 @@ class Kind:
     revise: Callable[[Payload, dict[str, str], set[str]], Payload]
     # (record, payload, request, current) -> write the change as the requesting
     # user. ``current`` holds the values the record had when it was suggested.
-    apply: Callable[[Any, Payload, Any, Payload], None]
+    # It may return what it made (such as the id of an import session), which
+    # is kept with the applied values.
+    apply: Callable[[Any, Payload, Any, Payload], Payload | None]
+    # (payload) -> let go of what a rejected proposal held, such as an upload.
+    release: Callable[[Payload], None] | None = None
 
 
 def _fail(message: str, field: str = 'payload') -> ValidationError:
@@ -363,6 +368,184 @@ def _apply_relate(part: Any, data: Payload, request: Any, current: Payload) -> N
     serializer.save()
 
 
+# --- bom.import: open InvenTree's importer with the columns matched -------------
+
+BOM_MODEL = 'bomitem'
+# The field of a BOM line that names the component. Without it there is no line.
+BOM_COMPONENT = 'sub_part'
+# The field that names the assembly. It is set to the part the import is for.
+BOM_ASSEMBLY = 'part'
+MAX_COLUMNS = 40
+
+
+def bom_fields() -> dict[str, dict[str, Any]]:
+    """The fields a BOM line can be imported with, as InvenTree's importer describes them."""
+    from importer.models import DataImportSession
+
+    described: dict[str, dict[str, Any]] = {}
+    for name, info in DataImportSession(model_type=BOM_MODEL).available_fields().items():
+        if name == BOM_ASSEMBLY:
+            continue
+        described[name] = {
+            'field': name,
+            'label': str(info.get('label') or name),
+            'description': str(info.get('help_text') or ''),
+            'required': bool(info.get('required')),
+            'type': str(info.get('type') or ''),
+            'lookup_fields': [str(option) for option in info.get('lookup_fields') or []],
+        }
+    return described
+
+
+def _clean_bom_import(payload: Any) -> Payload:
+    if not isinstance(payload, dict):
+        raise _fail('Expected the file and its columns.')
+    columns = payload.get('columns')
+    if not isinstance(columns, list) or not columns:
+        raise _fail('Expected a list of columns.')
+    if len(columns) > MAX_COLUMNS:
+        raise _fail(f'At most {MAX_COLUMNS} columns.')
+    cleaned: list[Payload] = []
+    fields: set[str] = set()
+    titles: set[str] = set()
+    for entry in columns:
+        if not isinstance(entry, dict):
+            raise _fail('Each column must be an object.')
+        field = _text(entry.get('field'), 'field', 100, required=True)
+        column = _text(entry.get('column'), 'column', 100, required=True)
+        if field in fields or column in titles:
+            raise _fail('A field or a column is used twice.')
+        fields.add(field)
+        titles.add(column)
+        cleaned.append(
+            {
+                'field': field,
+                'column': column,
+                'lookup': _text(entry.get('lookup', ''), 'lookup', 100),
+                'sample': str(entry.get('sample') or '')[:200],
+            }
+        )
+    if BOM_COMPONENT not in fields:
+        raise _fail('The column that names the component is needed.')
+    header_row, lines = payload.get('header_row'), payload.get('lines', 0)
+    for name, value in (('header_row', header_row), ('lines', lines)):
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise _fail('Must be a whole number.', name)
+    return {
+        'document': _positive_id(payload.get('document'), 'document'),
+        'file_name': _text(payload.get('file_name', ''), 'file_name', 255),
+        'header_row': header_row,
+        'lines': lines,
+        'columns': cleaned,
+    }
+
+
+def _rows_bom_import(payload: Payload, current: Payload) -> list[Row]:
+    fields = bom_fields()
+    shown: list[Row] = []
+    for entry in payload.get('columns') or []:
+        label = fields.get(entry['field'], {}).get('label') or entry['field']
+        if entry.get('lookup'):
+            label = f'{label} (found by {entry["lookup"]})'
+        shown.append(
+            Row(
+                key=entry['field'],
+                label=label,
+                current=None,
+                proposed=f'Column "{entry["column"]}"',
+                note=f'For example: {entry["sample"]}' if entry.get('sample') else '',
+                optional=entry['field'] != BOM_COMPONENT,
+            )
+        )
+    return shown
+
+
+def _revise_bom_import(payload: Payload, values: dict[str, str], skip: set[str]) -> Payload:
+    columns = payload.get('columns') or []
+    _unknown_rows(skip, {entry['field'] for entry in columns})
+    if values:
+        raise _fail(
+            'The columns cannot be edited here. Change them on the import screen.', 'values'
+        )
+    if BOM_COMPONENT in skip:
+        raise _fail('The column that names the component is needed.', 'skip')
+    return {**payload, 'columns': [entry for entry in columns if entry['field'] not in skip]}
+
+
+def _apply_bom_import(part: Any, data: Payload, request: Any, current: Payload) -> Payload:
+    """Start an import session in InvenTree with the approved columns matched.
+
+    Nothing is imported here. The session is opened on InvenTree's own import
+    screen, where the person checks each line and imports it.
+    """
+    from django.core.files.base import ContentFile
+    from importer.models import DataImportSession
+    from part.models import BomItem
+
+    from . import documents, files, tables
+    from .models import AIDocument
+
+    if not part.assembly:
+        raise _fail('This part is not an assembly, so it has no BOM.', 'part')
+    if not compat.user_can(request.user, BomItem, 'add'):
+        raise PermissionDenied('You do not have permission to add BOM lines.')
+    document = AIDocument.objects.filter(pk=data['document'], kind=AIDocument.Kind.TABLE).first()
+    if document is None:
+        raise _fail('The uploaded file is no longer available. Upload it again.', 'file')
+
+    try:
+        rows = tables.read_rows(documents.read(document), files.extension(document.name))
+    except files.FileProblem as exc:
+        raise _fail(exc.message, 'file') from exc
+    if data['header_row'] >= len(rows):
+        raise _fail('The file changed since the suggestion was made.', 'file')
+    header = tables.titles(rows, data['header_row'])
+    missing = [entry['column'] for entry in data['columns'] if entry['column'] not in header]
+    if missing:
+        raise _fail(f'The file has no column named {", ".join(missing)}.', 'file')
+    wanted = {entry['field']: entry for entry in data['columns']}
+    component = header.index(wanted[BOM_COMPONENT]['column'])
+    lines = tables.data_rows(rows, data['header_row'], [component])
+    if not lines:
+        raise _fail('The file has no line with a part.', 'file')
+
+    session = DataImportSession(
+        model_type=BOM_MODEL,
+        user=request.user,
+        # Every line belongs to this assembly, whatever the file says.
+        field_overrides={BOM_ASSEMBLY: part.pk},
+    )
+    if not session.check_import_permission(request.user):
+        raise PermissionDenied('You do not have permission to import BOM lines.')
+    session.data_file.save(
+        f'bom-{part.pk}.csv', ContentFile(tables.to_csv(header, lines)), save=False
+    )
+    session.save()
+
+    # InvenTree guessed a mapping from the titles. Replace it with the approved one.
+    session.column_mappings.update(column='', lookup_field=None)
+    for mapping in session.column_mappings.all():
+        entry = wanted.get(mapping.field)
+        if entry is None:
+            continue
+        mapping.column = entry['column']
+        mapping.lookup_field = entry['lookup'] or None
+        mapping.save()
+
+    documents.discard(document)
+    return {'import_session': session.pk, 'lines': len(lines)}
+
+
+def _release_bom_import(payload: Payload) -> None:
+    """A rejected import has no use for the uploaded file any more."""
+    from . import documents
+    from .models import AIDocument
+
+    documents.discard(
+        AIDocument.objects.filter(pk=payload.get('document'), kind=AIDocument.Kind.TABLE).first()
+    )
+
+
 KINDS: dict[str, Kind] = {
     kind.key: kind
     for kind in (
@@ -392,6 +575,16 @@ KINDS: dict[str, Kind] = {
             rows=_rows_relate,
             revise=_revise_relate,
             apply=_apply_relate,
+        ),
+        Kind(
+            key='bom.import',
+            model_type='part',
+            permission='change',
+            clean=_clean_bom_import,
+            rows=_rows_bom_import,
+            revise=_revise_bom_import,
+            apply=_apply_bom_import,
+            release=_release_bom_import,
         ),
     )
 }
@@ -510,11 +703,11 @@ def approve(
             proposal.error = 'The record no longer exists.'
         else:
             try:
-                kind.apply(instance, data, request, proposal.current or {})
+                made = kind.apply(instance, data, request, proposal.current or {})
             except DjangoValidationError as exc:
                 raise ValidationError(as_serializer_error(exc)) from exc
             proposal.status = Status.APPROVED
-            proposal.applied = data
+            proposal.applied = {**data, **made} if made else data
         proposal.save()
         return proposal
 
@@ -522,9 +715,11 @@ def approve(
 def reject(proposal_id: Any, request: Any) -> AIProposal:
     """Mark the proposal rejected. Nothing is written to the record."""
     with transaction.atomic():
-        proposal, _kind = _locked(proposal_id, request.user)
+        proposal, kind = _locked(proposal_id, request.user)
         proposal.status = Status.REJECTED
         proposal.decided_by = request.user
         proposal.decided = timezone.now()
         proposal.save()
-        return proposal
+    if kind.release is not None:
+        kind.release(proposal.payload or {})
+    return proposal

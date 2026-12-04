@@ -163,3 +163,135 @@ class SearchRanking(Out):
             'candidates that do not match. Empty when none does.'
         )
     )
+
+
+class DatasheetValue(Out):
+    """One parameter value read from a data sheet."""
+
+    template_id: int = Field(description='The id of the template, copied from the templates list.')
+    value: str = Field(
+        description=(
+            'The value, written the way the examples for this template are '
+            'written. No explanation, only the value.'
+        )
+    )
+    page: int = Field(
+        description='The number of the PDF page that states the value. The first page is 1.'
+    )
+    quote: str = Field(
+        description=(
+            'The words on that page that state the value, copied exactly, at most twenty words.'
+        )
+    )
+
+
+class DatasheetValues(Out):
+    """Parameter values read from a PDF data sheet (feature 7)."""
+
+    about_part: Literal['yes', 'unsure', 'no'] = Field(
+        description=(
+            "'yes' when the document describes this part or its series. 'no' when "
+            "it clearly describes another kind of part. 'unsure' when it cannot be "
+            'told, for example a scan that is hard to read.'
+        )
+    )
+    document_title: str = Field(
+        description='The title of the document as printed, or a few words on what it is.'
+    )
+    parameters: list[DatasheetValue] = Field(
+        description=(
+            'One entry per template whose value the document states. Empty when '
+            "about_part is 'no' or nothing was found."
+        )
+    )
+    reasoning: str = Field(description='One or two sentences on what was found and what was not.')
+    confidence: Confidence = Field(
+        description=(
+            "'high' when the values come from a clear specification table, 'medium' "
+            "when some were read from running text or a drawing, 'low' when the "
+            'document is hard to read or little was found.'
+        )
+    )
+
+
+class LabelReading(Out):
+    """What a photo of a part or of its label shows (feature 8)."""
+
+    readable: bool = Field(
+        description='False when the photo shows no part or label that can be made out.'
+    )
+    shows: str = Field(
+        description='What the photo shows, in a few words, such as "a reel label for resistors".'
+    )
+    part_numbers: list[str] = Field(
+        description=(
+            'Every part number printed on the label (manufacturer part number, '
+            'order code, internal number), copied exactly. No lot numbers, date '
+            'codes or quantities. Empty when there is none.'
+        )
+    )
+    manufacturer: str = Field(description='The manufacturer or brand printed, or empty.')
+    name: str = Field(description='A short catalogue name for this part, at most 100 characters.')
+    description: str = Field(
+        description=(
+            'One line that says what the part is and its main values, at most 250 '
+            'characters. Only what the photo shows.'
+        )
+    )
+    keywords: list[str] = Field(description='Three to eight lower-case search terms.')
+    search_text: str = Field(
+        description=(
+            'The kind of part and its main values, as a person would type them into '
+            'a search box, such as "100nF capacitor 0603". No lot numbers, dates or '
+            'quantities. Empty when the photo is not readable.'
+        )
+    )
+    quantity: str = Field(description='The quantity printed on the label, or empty.')
+    notes: str = Field(
+        description='Anything else worth knowing, such as a lot number, or what could not be read.'
+    )
+    confidence: Confidence = Field(
+        description=(
+            "'high' when the text is sharp and complete, 'medium' when parts of it "
+            "were hard to read, 'low' when most of it is a guess."
+        )
+    )
+
+
+class ColumnMapping(Out):
+    """One column of a spreadsheet and the field it holds."""
+
+    column: str = Field(description='The column title, copied exactly from the header line.')
+    field: str = Field(description='The name of the field, copied from the fields list.')
+    lookup: str = Field(
+        description=(
+            'Only for a field that points to a record and lists lookup_fields: the '
+            'one that says how the values in this column identify the record, such '
+            'as "IPN" or "name". Empty for every other field.'
+        )
+    )
+
+
+class BomMapping(Out):
+    """Which columns of a parts list hold which BOM fields (feature 9)."""
+
+    header_row: int = Field(
+        description=(
+            'The index of the line that holds the column titles. The first line of the file is 0.'
+        )
+    )
+    columns: list[ColumnMapping] = Field(
+        description=(
+            'One entry per column that holds a field. A field is used at most once. '
+            'Leave out columns that match no field.'
+        )
+    )
+    reasoning: str = Field(
+        description='One or two sentences on how the columns were told apart, naming unused ones.'
+    )
+    confidence: Confidence = Field(
+        description=(
+            "'high' when the titles are clear, 'medium' when a column was "
+            "recognised from its values, 'low' when the file is hard to read."
+        )
+    )

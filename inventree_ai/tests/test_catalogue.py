@@ -495,6 +495,7 @@ class CatalogueInterfaceTests(CatalogueTestCase):
                 'part_description',
                 'part_category',
                 'part_parameters',
+                'part_datasheet',
                 'part_duplicates',
                 'part_alternatives',
             ],
@@ -521,7 +522,9 @@ class CatalogueInterfaceTests(CatalogueTestCase):
         self.assertEqual(self.plugin.get_ui_routes(self.request(), {}), [])
         self.assertEqual(self.plugin.get_ui_navigation_items(self.request(), {}), [])
         self.only_roles('part.view')
+        # The page holds the search and the photo look-up. It goes when both are off.
         self.plugin.set_setting('FEATURE_PART_SEARCH', False)
+        self.plugin.set_setting('FEATURE_PART_PHOTO', False)
         self.assertEqual(self.plugin.get_ui_routes(self.request(), {}), [])
 
     def test_status_lists_the_search_as_a_page_feature(self):

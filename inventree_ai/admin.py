@@ -2,7 +2,7 @@
 
 from django.contrib import admin
 
-from .models import AIEmbedding, AIJob, AIProposal, AIUsageLog
+from .models import AIDocument, AIEmbedding, AIJob, AIProposal, AIUsageLog
 
 
 def register(model):
@@ -91,3 +91,11 @@ class AIEmbeddingAdmin(ReadOnlyAdmin):
 
     list_display = ('pk', 'model_type', 'model_id', 'updated')
     list_filter = ('model_type',)
+
+
+@register(AIDocument)
+class AIDocumentAdmin(ReadOnlyAdmin):
+    """Uploaded files waiting to be read. Deleting a row deletes its file."""
+
+    list_display = ('pk', 'kind', 'name', 'size', 'user', 'created')
+    list_filter = ('kind',)

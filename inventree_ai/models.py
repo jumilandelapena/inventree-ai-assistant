@@ -9,6 +9,8 @@ plugin's own tables.
 
 from __future__ import annotations
 
+import contextlib
+import uuid
 from typing import Any
 
 from django.conf import settings
@@ -234,3 +236,62 @@ class AIEmbedding(PluginModel):
     def __str__(self) -> str:
         """Short label for the admin."""
         return f'{self.model_type} {self.model_id}'
+
+
+def upload_path(instance: Any, filename: str) -> str:
+    """Where an uploaded file is stored.
+
+    The stored name is random. The name the person gave the file is kept in
+    the row, and never becomes part of a path.
+    """
+    _stem, dot, ext = str(filename or '').rpartition('.')
+    suffix = ext.lower() if dot and ext.isalnum() and len(ext) <= 5 else 'bin'
+    return f'inventree_ai/uploads/{uuid.uuid4().hex}.{suffix}'
+
+
+class AIDocument(PluginModel):
+    """A file a person gave the assistant to read: a photo or a spreadsheet.
+
+    Files that are already in InvenTree (attachments) are read where they are
+    and never copied here. Rows are short-lived: a photo is deleted as soon as
+    it has been read, anything else after a few days.
+    """
+
+    class Kind(models.TextChoices):
+        """What the file is."""
+
+        PHOTO = 'photo', _('Photo')
+        TABLE = 'table', _('Spreadsheet')
+
+    class Meta:
+        """Model options."""
+
+        app_label = APP_LABEL
+        verbose_name = _('AI upload')
+        verbose_name_plural = _('AI uploads')
+        ordering = ['-created']
+
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    # The file name as the person uploaded it. Shown, never used as a path.
+    name = models.CharField(max_length=255)
+    content_type = models.CharField(max_length=100)
+    size = models.PositiveIntegerField(default=0)
+    # Hash of the file as it was uploaded (a photo is stored scaled down).
+    sha256 = models.CharField(max_length=64)
+    file = models.FileField(upload_to=upload_path, max_length=200)
+    user = _user_fk(verbose_name=_('Uploaded by'))
+    created = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    def __str__(self) -> str:
+        """Short label for the admin."""
+        return f'{self.kind} {self.name}'
+
+    def delete(self, *args: Any, **kwargs: Any) -> Any:
+        """Delete the row and the stored file with it."""
+        stored = self.file
+        result = super().delete(*args, **kwargs)
+        if stored:
+            # A file that is already gone is fine.
+            with contextlib.suppress(Exception):
+                stored.delete(save=False)
+        return result

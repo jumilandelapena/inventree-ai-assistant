@@ -14,6 +14,7 @@ plugin cannot tell them apart.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 from dataclasses import dataclass, field
@@ -35,30 +36,90 @@ BACKEND_MOCK = 'mock'
 BACKENDS = (BACKEND_AUTO, BACKEND_ANTHROPIC, BACKEND_MOCK)
 
 
+FILE_PDF = 'pdf'
+FILE_IMAGE = 'image'
+
+
+@dataclass(frozen=True)
+class FilePart:
+    """A file sent along with a request: a PDF or a picture.
+
+    ``sha256`` identifies the file. It defaults to the hash of ``data``. A
+    caller that changed the bytes on the way (a photo is scaled down before
+    it is sent) passes the hash of the file as it was uploaded.
+    """
+
+    kind: str
+    media_type: str
+    data: bytes = field(repr=False)
+    name: str = ''
+    sha256: str = ''
+
+    def digest(self) -> str:
+        """The SHA-256 that identifies this file."""
+        return self.sha256 or hashlib.sha256(self.data).hexdigest()
+
+    def summary(self) -> dict[str, Any]:
+        """What can be said about the file without its bytes."""
+        return {
+            'kind': self.kind,
+            'name': self.name,
+            'media_type': self.media_type,
+            'size': len(self.data),
+            'sha256': self.digest(),
+        }
+
+    def block(self) -> dict[str, Any]:
+        """The file as a content block of the Messages API."""
+        return {
+            'type': 'document' if self.kind == FILE_PDF else 'image',
+            'source': {
+                'type': 'base64',
+                'media_type': self.media_type,
+                'data': base64.standard_b64encode(self.data).decode('ascii'),
+            },
+        }
+
+
 @dataclass(frozen=True)
 class Request:
     """One question for the model.
 
     ``facts`` is data read from the inventory (untrusted). ``instruction`` is a
     short line written by the plugin itself, such as the output language.
+    ``files`` are PDFs or pictures for the model to read (untrusted as well).
     """
 
     task: str
     facts: dict[str, Any]
     instruction: str = ''
+    files: tuple[FilePart, ...] = ()
 
     def user_text(self) -> str:
-        """The user message: the plugin's instruction, then the wrapped facts."""
+        """The text of the user message: the plugin's instruction, then the wrapped facts."""
         parts = [self.instruction] if self.instruction else []
         parts.append(guard.render_facts(self.facts))
         return '\n\n'.join(parts)
 
+    def content(self) -> str | list[dict[str, Any]]:
+        """The user message: plain text, or the files followed by the text.
+
+        Files come first because the model reads a document best when the
+        question about it follows.
+        """
+        if not self.files:
+            return self.user_text()
+        return [*(part.block() for part in self.files), {'type': 'text', 'text': self.user_text()}]
+
     def input_hash(self) -> str:
-        """Stable SHA-256 of the task and its input."""
+        """Stable SHA-256 of the task and its input, files included."""
         digest = hashlib.sha256()
         digest.update(self.task.encode())
         digest.update(b'\x00')
         digest.update(self.user_text().encode())
+        for part in self.files:
+            digest.update(b'\x00')
+            digest.update(part.digest().encode())
         return digest.hexdigest()
 
 
@@ -222,7 +283,7 @@ class AnthropicBackend:
                 model=self.model,
                 max_tokens=task.max_tokens,
                 system=task.system,
-                messages=[{'role': 'user', 'content': request.user_text()}],
+                messages=[{'role': 'user', 'content': request.content()}],
                 output_config={
                     'effort': task.effort,
                     'format': {

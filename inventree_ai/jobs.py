@@ -17,7 +17,7 @@ from typing import Any
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
-from . import compat, config, features, records, usage
+from . import compat, config, features, files, records, usage
 from .llm import gateway
 from .models import AIJob
 from .proposals import Conflict
@@ -69,16 +69,20 @@ class Run:
     backend: str = ''
     llm_model: str = ''
 
-    def ask(self, task: str, facts: dict[str, Any]) -> gateway.Result:
+    def ask(
+        self, task: str, facts: dict[str, Any], files: tuple[gateway.FilePart, ...] = ()
+    ) -> gateway.Result:
         """Make one model call: check the budget, call, and log tokens and cost.
 
         A feature may call this more than once, or not at all when the data
-        already answers the question.
+        already answers the question. ``files`` are PDFs or pictures for the
+        model to read.
         """
         request = gateway.Request(
             task=task,
             facts=facts,
             instruction=f'Write in this language: {config.output_language()}.',
+            files=tuple(files),
         )
         if not self.job.input_hash:
             self.job.input_hash = request.input_hash()
@@ -108,7 +112,9 @@ def start(
         instance = records.get_instance(feature.model_type, model_id)
     if not compat.user_can(user, records.model_class(feature.access_model), feature.permission):
         raise PermissionDenied('You do not have permission to run this.')
-    cleaned = feature.clean_params(params or {}) if feature.clean_params else {}
+    if not feature.suits(instance):
+        raise ValidationError({'model_id': 'This feature does not apply to this record.'})
+    cleaned = feature.clean_params(params or {}, user, instance) if feature.clean_params else {}
     if uses_paid_backend() and usage.budget_reached():
         raise BudgetReached()
 
@@ -144,6 +150,8 @@ def run_job(job_id: int) -> None:
         job.mark_done(outcome, run.backend, run.llm_model)
     except (gateway.GatewayError, features.FeatureError) as exc:
         job.mark_error(exc.code, exc.message)
+    except files.FileProblem as exc:
+        job.mark_error('file', exc.message)
     except (NotFound, Conflict) as exc:
         job.mark_error(exc.default_code, str(exc.detail))
     except Exception:
