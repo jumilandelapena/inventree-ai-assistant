@@ -23,6 +23,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   type AttachedFile,
   approveProposal,
+  asAdvice,
   type Decision,
   errorMessage,
   type FeatureInfo,
@@ -37,6 +38,7 @@ import {
   uploadFile,
   waitForJob
 } from './api';
+import { AdviceView, levelLabels } from './components/AdviceView';
 import { MatchList } from './components/MatchList';
 import { ProposalCard } from './components/ProposalCard';
 
@@ -136,6 +138,9 @@ function FeatureSection({
     loadAttached();
   }, [reload, loadAttached]);
 
+  // An advice feature shows findings instead of a suggestion to approve.
+  const advice = feature.view === 'advice' ? asAdvice(result) : null;
+
   const ready =
     feature.input === 'attachment'
       ? chosen !== null
@@ -162,7 +167,7 @@ function FeatureSection({
       }
       if (job.status === 'error') {
         setError(job.error || 'That could not be done.');
-      } else if (feature.view === 'matches') {
+      } else if (feature.view === 'matches' || feature.view === 'advice') {
         setResult(job.result);
       } else if (job.result && job.result.proposal === null) {
         setNote(job.result.message ?? 'Nothing to change.');
@@ -268,7 +273,9 @@ function FeatureSection({
             {working
               ? feature.input
                 ? 'Reading...'
-                : 'Thinking...'
+                : feature.view === 'advice'
+                  ? 'Checking...'
+                  : 'Thinking...'
               : feature.action || 'Suggest'}
           </Button>
         </Group>
@@ -308,7 +315,14 @@ function FeatureSection({
             {note}
           </Alert>
         )}
-        {result && (
+        {advice && (
+          <AdviceView
+            context={context}
+            advice={advice}
+            labels={levelLabels(feature.key)}
+          />
+        )}
+        {result && !advice && (
           <Stack gap='xs' data-testid='ai-result'>
             {result.summary && <Text size='sm'>{result.summary}</Text>}
             {result.matches && result.matches.length > 0 && (

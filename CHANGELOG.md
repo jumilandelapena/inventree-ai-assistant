@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.5.0
+
+Advice: five features that tell you what needs attention.
+
+- What to order, on a new page, AI Advisor: the parts that will run short
+  before a delivery can arrive, with stock, use per day, how long it
+  lasts, the delivery time and how much to order.
+- One suggested purchase order per supplier. Quantities can be changed and
+  lines left out. Approving creates a draft order in InvenTree, as the
+  person who approved. It is not placed.
+- Build orders at risk, on the same page and on the panel of every build
+  order: which open build orders cannot get their parts, and the lines
+  that hold each one up.
+- Stock that does not add up: counts far off the books, counts that keep
+  coming up short, one removal many times the usual size, use that jumped
+  or stopped. Read from InvenTree's stock history.
+- BOM check on assemblies: inactive components, zero quantities,
+  reference designators that do not match the quantity, templates without
+  variants, bought components with no supplier, lines listed twice.
+- Storage location: suggests the default location of a part from where
+  it and its category are kept today.
+- The plugin works every number out, and the page shows how. The model
+  only writes a sentence per finding and a summary. A sentence that
+  states a number which is not in the data is thrown away, and the page
+  says so.
+- What a person may not view is not counted, and the result names what
+  was left out. A suggested purchase order needs the right to view
+  purchase orders to be seen and the right to add them to be approved.
+- A check sends its findings to the model, at most 40, never the
+  inventory. With nothing to report, no call is made.
+- Nine new settings: a switch per feature, and the days the reorder
+  advice works with (use, default delivery time, reserve, cover).
+- `demo/seed_history.py` gives the InvenTree demo dataset some recent
+  stock history, so the page has something to say.
+- No database change. Run `invoke static` after upgrading.
+
 ## 0.4.0
 
 Questions and reports in plain words, on a new page: AI Ask.

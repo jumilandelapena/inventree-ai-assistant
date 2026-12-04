@@ -78,6 +78,10 @@ class Kind:
     apply: Callable[[Any, Payload, Any, Payload], Payload | None]
     # (payload) -> let go of what a rejected proposal held, such as an upload.
     release: Callable[[Payload], None] | None = None
+    # Record type the permission is checked on, when it is not the record's
+    # own: a purchase order is suggested for a supplier, and the person needs
+    # the right to add purchase orders.
+    access: str = ''
 
 
 def _fail(message: str, field: str = 'payload') -> ValidationError:
@@ -112,10 +116,11 @@ def _some_left(items: Any) -> None:
         raise _fail('Nothing would be left to apply. Reject the suggestion instead.', 'skip')
 
 
-# --- part.update: description, keywords, category ---------------------------
+# --- part.update: description, keywords, category, default location ---------
 
 PART_TEXT = {'description': ('Description', 250), 'keywords': ('Keywords', 250)}
-PART_FIELDS = (*PART_TEXT, 'category')
+PART_LINKS = {'category': 'Category', 'default_location': 'Default location'}
+PART_FIELDS = (*PART_TEXT, *PART_LINKS)
 
 
 def _clean_part_update(payload: Any) -> Payload:
@@ -142,6 +147,15 @@ def _category_name(category_id: Any) -> str:
     return category.pathstring if category else '(this category no longer exists)'
 
 
+def _location_name(location_id: Any) -> str:
+    from stock.models import StockLocation
+
+    if not location_id:
+        return '(none)'
+    location = StockLocation.objects.filter(pk=location_id).first()
+    return location.pathstring if location else '(this location no longer exists)'
+
+
 def _rows_part_update(payload: Payload, current: Payload) -> list[Row]:
     rows: list[Row] = []
     optional = len(payload) > 1
@@ -162,12 +176,13 @@ def _rows_part_update(payload: Payload, current: Payload) -> list[Row]:
                 )
             )
         else:
+            named = _category_name if name == 'category' else _location_name
             rows.append(
                 Row(
                     key=name,
-                    label='Category',
-                    current=_category_name(current.get(name)),
-                    proposed=_category_name(payload[name]),
+                    label=PART_LINKS[name],
+                    current=named(current.get(name)),
+                    proposed=named(payload[name]),
                     optional=optional,
                 )
             )
@@ -546,6 +561,139 @@ def _release_bom_import(payload: Payload) -> None:
     )
 
 
+# --- purchase_order.create: a draft purchase order for one supplier ---------
+
+MAX_ORDER_LINES = 50
+ORDER_DESCRIPTION = 'Suggested by the reorder advice of the AI assistant'
+
+
+def _amount(value: Any, name: str) -> float:
+    """A quantity above zero, from a number or from text a person typed."""
+    try:
+        number = float(str(value).strip().replace(',', '.'))
+    except (TypeError, ValueError):
+        raise _fail('Must be a number above zero.', name) from None
+    if not 0 < number < 1e9:
+        raise _fail('Must be a number above zero.', name)
+    return int(number) if number == int(number) else round(number, 5)
+
+
+def _clean_purchase_order(payload: Any) -> Payload:
+    lines = payload.get('lines') if isinstance(payload, dict) else None
+    if not isinstance(lines, list) or not lines:
+        raise _fail('Expected the lines of the order.')
+    if len(lines) > MAX_ORDER_LINES:
+        raise _fail(f'At most {MAX_ORDER_LINES} lines.')
+    cleaned = []
+    seen: set[int] = set()
+    for line in lines:
+        if not isinstance(line, dict):
+            raise _fail('Each line must be an object.')
+        supplier_part = _positive_id(line.get('supplier_part'), 'supplier_part')
+        if supplier_part in seen:
+            raise _fail('The same supplier part is on two lines.')
+        seen.add(supplier_part)
+        cleaned.append(
+            {
+                'supplier_part': supplier_part,
+                'quantity': _amount(line.get('quantity'), 'quantity'),
+                'note': _text(line.get('note', ''), 'note', NOTE_LIMIT),
+            }
+        )
+    return {'lines': cleaned}
+
+
+def _order_key(line: Payload) -> str:
+    return f'line-{line["supplier_part"]}'
+
+
+def _rows_purchase_order(payload: Payload, current: Payload) -> list[Row]:
+    from company.models import SupplierPart
+
+    from .forecast import n
+
+    lines = payload.get('lines') or []
+    known = {
+        row.pk: row
+        for row in SupplierPart.objects.filter(
+            pk__in=[line['supplier_part'] for line in lines]
+        ).select_related('part')
+    }
+    rows = []
+    for line in lines:
+        source = known.get(line['supplier_part'])
+        if source is None:
+            label = '(this supplier part no longer exists)'
+        else:
+            label = f'{source.part.name} ({source.SKU})'
+            pack = float(getattr(source, 'pack_quantity_native', 1) or 1)
+            if pack != 1:
+                label += f', packs of {n(pack)}'
+        rows.append(
+            Row(
+                key=_order_key(line),
+                label=label,
+                current=None,
+                proposed=n(line['quantity']),
+                editable=True,
+                limit=12,
+                note=line.get('note', ''),
+                optional=len(lines) > 1,
+            )
+        )
+    return rows
+
+
+def _revise_purchase_order(payload: Payload, values: dict[str, str], skip: set[str]) -> Payload:
+    lines = payload.get('lines') or []
+    _unknown_rows(set(values) | skip, {_order_key(line) for line in lines})
+    kept = []
+    for line in lines:
+        key = _order_key(line)
+        if key in skip:
+            continue
+        quantity = _amount(values[key], 'values') if key in values else line['quantity']
+        kept.append({**line, 'quantity': quantity})
+    _some_left(kept)
+    return {'lines': kept}
+
+
+def _apply_purchase_order(supplier: Any, data: Payload, request: Any, current: Payload) -> Payload:
+    """Create the purchase order, as a draft that is not yet placed."""
+    from company.models import SupplierPart
+    from order.serializers import PurchaseOrderLineItemSerializer, PurchaseOrderSerializer
+
+    wanted = [line['supplier_part'] for line in data['lines']]
+    valid = set(
+        SupplierPart.objects.filter(pk__in=wanted, supplier=supplier, active=True).values_list(
+            'pk', flat=True
+        )
+    )
+    if len(valid) != len(wanted):
+        raise _fail(
+            'A line of this suggestion can no longer be ordered from this supplier. '
+            'Leave it out, or run the reorder advice again.',
+            'skip',
+        )
+    context = {'request': request}
+    order = PurchaseOrderSerializer(
+        data={'supplier': supplier.pk, 'description': ORDER_DESCRIPTION}, context=context
+    )
+    order.is_valid(raise_exception=True)
+    made = order.save()
+    if getattr(made, 'created_by_id', True) is None:
+        made.created_by = request.user
+        made.save()
+    for line in data['lines']:
+        row = PurchaseOrderLineItemSerializer(
+            data={'order': made.pk, 'part': line['supplier_part'], 'quantity': line['quantity']},
+            context=context,
+        )
+        row.is_valid(raise_exception=True)
+        row.save()
+    return {'purchase_order': made.pk, 'reference': made.reference}
+
+
 KINDS: dict[str, Kind] = {
     kind.key: kind
     for kind in (
@@ -585,6 +733,16 @@ KINDS: dict[str, Kind] = {
             revise=_revise_bom_import,
             apply=_apply_bom_import,
             release=_release_bom_import,
+        ),
+        Kind(
+            key='purchase_order.create',
+            model_type='company',
+            permission='add',
+            clean=_clean_purchase_order,
+            rows=_rows_purchase_order,
+            revise=_revise_purchase_order,
+            apply=_apply_purchase_order,
+            access='purchaseorder',
         ),
     )
 }
@@ -656,12 +814,39 @@ def retire_others(job: AIJob, kind: str, model_id: int, keep: list[int]) -> int:
     )
 
 
+def retire_stale(job: AIJob, kind: str, keep: list[int]) -> int:
+    """Retire every undecided proposal of this feature and kind that a new run did not make.
+
+    Used by a feature that looks at everything at once (the reorder advice):
+    its new run replaces all open suggestions of the run before.
+    """
+    return (
+        AIProposal.objects.filter(status=Status.PENDING, feature=job.feature, kind=kind)
+        .exclude(pk__in=keep)
+        .update(status=Status.SUPERSEDED, decided=timezone.now())
+    )
+
+
+def hidden_kinds(user: Any) -> list[str]:
+    """Kinds of proposal this user may not see.
+
+    A kind can hang on one record and be about another: a suggested purchase
+    order hangs on its supplier. Viewing the supplier is not enough to see it.
+    """
+    return [
+        kind.key
+        for kind in KINDS.values()
+        if kind.access and not compat.user_can(user, records.model_class(kind.access), 'view')
+    ]
+
+
 def can_decide(user: Any, proposal: AIProposal) -> bool:
     """May this user approve or reject the proposal?"""
     kind = KINDS.get(proposal.kind)
     if kind is None:
         return False
-    return compat.user_can(user, records.model_class(kind.model_type), kind.permission)
+    model = records.model_class(kind.access or kind.model_type)
+    return compat.user_can(user, model, kind.permission)
 
 
 def _locked(proposal_id: Any, user: Any) -> tuple[AIProposal, Kind]:

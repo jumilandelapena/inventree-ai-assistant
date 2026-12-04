@@ -14,6 +14,7 @@ MODEL_TYPES: dict[str, tuple[str, str]] = {
     'purchaseorder': ('order', 'PurchaseOrder'),
     'salesorder': ('order', 'SalesOrder'),
     'build': ('build', 'Build'),
+    'company': ('company', 'Company'),
 }
 
 

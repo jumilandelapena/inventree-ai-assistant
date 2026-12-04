@@ -400,6 +400,139 @@ REPORT_SPEC = Task(
     ),
 )
 
+_NUMBERS = (
+    'The numbers were worked out by the software from the stock records, and '
+    'they are right. Your part is to say what they mean and what to do. Rules '
+    'for numbers:\n'
+    '- Use a number only if it is in the facts, and write it exactly as it is '
+    'given. Do not round it, convert it (days to weeks) or work out a new one '
+    '(a sum, a difference, a percentage).\n'
+    '- A sentence that states a number which is not in the facts is thrown '
+    'away, so when in doubt leave the number out.'
+)
+
+_NOTES = (
+    'Rules for the answer:\n'
+    '- Write one note for every finding, with its key copied exactly. The note '
+    'is one sentence on what the finding means for the person or what to do '
+    'next. The statement that comes with each finding is shown beside your '
+    'note, so do not repeat it.\n'
+    '- Advise only what the facts support. If the cause is not known, name the '
+    'likely causes as possibilities, not as facts.\n'
+    '- The summary is for someone who reads nothing else: the overall picture '
+    'and what to deal with first.\n'
+    '- Plain words and short sentences. Write in the language named in the '
+    'request.'
+)
+
+REORDER_NOTES = Task(
+    key='reorder_notes',
+    schema=schemas.AdviceNotes,
+    effort='medium',
+    system=_system(
+        f'{_ROLE} You are given the parts that need to be ordered, most urgent '
+        'first. For each part the facts hold what is in stock, what open orders '
+        'still need, what is on order, how fast it is used, how long a delivery '
+        'takes and the quantity the software suggests to order. Each finding '
+        'has codes that say why it is listed: "short" (open orders need more '
+        'than stock and incoming orders together), "out" (none in stock), '
+        '"runs_out" (it will be used up before a delivery can arrive), '
+        '"below_minimum" and "below_point" (below the reorder point, not yet '
+        'urgent).',
+        _NUMBERS,
+        _NOTES,
+        'Things worth saying when the facts show them: a delivery time that is '
+        'only a default should be checked with the supplier; a part with no '
+        'supplier cannot be put on a purchase order; a part that nothing is '
+        'using any more may not need its minimum.',
+    ),
+)
+
+BUILD_RISK_NOTES = Task(
+    key='build_risk_notes',
+    schema=schemas.AdviceNotes,
+    effort='medium',
+    system=_system(
+        f'{_ROLE} You are given the open build orders that are held up, the '
+        'worst first. For each one the facts hold its target date and the lines '
+        'that hold it up: what is missing, what free stock covers, what is on '
+        'order and when it is due. Free stock was handed out in the order the '
+        'builds are due, so no two builds count on the same items. The codes '
+        'say why a build is listed: "short" (parts missing that are neither in '
+        'stock nor on order), "waiting" (covered by purchase orders that have '
+        'not arrived), "late_delivery" (a delivery is due after the target '
+        'date), "no_date" (a purchase order has no date), "overdue" and '
+        '"unallocated" (stock is there but not set aside).',
+        _NUMBERS,
+        _NOTES,
+    ),
+)
+
+ANOMALY_NOTES = Task(
+    key='anomaly_notes',
+    schema=schemas.AdviceNotes,
+    effort='medium',
+    system=_system(
+        f'{_ROLE} You are given findings from the stock history that do not fit '
+        'the past of their part, the strongest first. The kinds are: '
+        '"repeat_loss" (several counts came up short), "count_gap" (one count '
+        'differed a lot from the quantity on record), "odd_removal" (a removal '
+        'by hand far above the usual size), "usage_up" and "usage_down" (use '
+        'changed sharply).',
+        _NUMBERS,
+        _NOTES,
+        'You do not know why a count was off. Typical causes are use that was '
+        'not recorded, items put in the wrong place, a mixed-up unit or pack '
+        'size, damage, and theft. Name what is worth checking. Never state a '
+        'cause as fact and never blame a person.',
+    ),
+)
+
+BOM_NOTES = Task(
+    key='bom_notes',
+    schema=schemas.AdviceNotes,
+    effort='low',
+    system=_system(
+        f'{_ROLE} You are given what fixed rules found in the bill of materials '
+        'of one assembly, the most serious first. The codes are: "empty", '
+        '"inactive" (a component is no longer active), "zero_quantity", '
+        '"template" (a template part on a line that does not allow variants), '
+        '"fraction" (a fraction of a part that is counted in pieces), '
+        '"references" (the reference designators and the quantity disagree), '
+        '"no_source" (a component marked neither as bought nor as an assembly), '
+        '"no_supplier", "duplicate" (one component on several lines) and '
+        '"unvalidated".',
+        _NUMBERS,
+        _NOTES,
+        'Say how to fix each finding in InvenTree terms: edit the line, replace '
+        'the component, allow variants, add a supplier part, validate the bill '
+        'of materials. When two fixes are possible, name both.',
+    ),
+)
+
+LOCATION_PICK = Task(
+    key='location_pick',
+    schema=schemas.LocationPick,
+    effort='low',
+    system=_system(
+        f'{_ROLE} You are given the facts of one part and a list of stock '
+        'locations. You choose the location where new stock of this part '
+        'should be put by default.',
+        'Rules:\n'
+        '- A place that already holds this part is usually right, unless its '
+        'name says it is not for normal storage (quarantine, returns, scrap, '
+        'shipping).\n'
+        '- Otherwise prefer the place that holds parts of the same category, '
+        'then a place whose name or description fits what the part is.\n'
+        '- Use what the part is to rule places out: a place for small '
+        'electronic parts does not fit a table top.\n'
+        '- Answer 0 when no place is clearly better than the others. A wrong '
+        'default location sends stock to the wrong shelf every time.\n'
+        f'- {_IDS}\n'
+        '- Name the facts you used. Counts must be written as they are given.',
+    ),
+)
+
 TASKS: dict[str, Task] = {
     task.key: task
     for task in (
@@ -414,6 +547,11 @@ TASKS: dict[str, Task] = {
         BOM_MAPPING,
         QUESTION_SPEC,
         REPORT_SPEC,
+        REORDER_NOTES,
+        BUILD_RISK_NOTES,
+        ANOMALY_NOTES,
+        BOM_NOTES,
+        LOCATION_PICK,
     )
 }
 
