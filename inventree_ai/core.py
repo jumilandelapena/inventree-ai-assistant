@@ -153,6 +153,18 @@ class InvenTreeAI(AppMixin, SettingsMixin, UrlsMixin, UserInterfaceMixin, InvenT
             'validator': bool,
             'default': True,
         },
+        'FEATURE_QUESTIONS': {
+            'name': 'Feature: questions',
+            'description': 'Ask about parts, stock and orders in plain words, on the AI Ask page.',
+            'validator': bool,
+            'default': True,
+        },
+        'FEATURE_REPORTS': {
+            'name': 'Feature: reports',
+            'description': 'Ask for a figure or a breakdown and get a chart, on the AI Ask page.',
+            'validator': bool,
+            'default': True,
+        },
     }
 
     def setup_urls(self) -> list:
@@ -214,47 +226,47 @@ class InvenTreeAI(AppMixin, SettingsMixin, UrlsMixin, UserInterfaceMixin, InvenT
             }
         ]
 
-    # Features that live on the "AI Search" page.
-    PAGE_FEATURES = ('part_search', 'part_photo')
+    # The plugin's own pages: path, title, the script that draws it, and the
+    # features that live on it. A page shows when one of its features is on
+    # and this user may use it.
+    PAGES = (
+        ('search', 'AI Search', 'Search.js:RenderInvenTreeAISearch', ('part_search', 'part_photo')),
+        ('ask', 'AI Ask', 'Ask.js:RenderInvenTreeAIAsk', ('stock_question', 'stock_report')),
+    )
 
-    def _search_page(self, request: Any) -> bool:
-        """Is a feature of the search page switched on, and may this user use it?"""
-        from . import compat, features, records
+    def _pages(self, request: Any) -> list[tuple[str, str, str]]:
+        """The pages this user gets: (path, title, script)."""
+        from . import features
 
-        for key in self.PAGE_FEATURES:
-            feature = features.get(key)
-            if (
-                feature
-                and feature.enabled()
-                and compat.user_can(
-                    request.user, records.model_class(feature.access_model), feature.permission
-                )
-            ):
-                return True
-        return False
+        shown = []
+        for path, title, source, keys in self.PAGES:
+            for key in keys:
+                feature = features.get(key)
+                if feature and feature.enabled() and feature.may_run(request.user):
+                    shown.append((path, title, source))
+                    break
+        return shown
 
     def get_ui_navigation_items(self, request: Any, context: dict, **kwargs: Any) -> list[dict]:
-        """Add "AI Search" to InvenTree's navigation."""
-        if not self._search_page(request):
-            return []
+        """Add "AI Search" and "AI Ask" to InvenTree's navigation."""
         return [
             {
-                'key': 'inventree-ai-search',
-                'title': 'AI Search',
+                'key': f'inventree-ai-{path}',
+                'title': title,
                 'icon': 'ti:sparkles:outline',
-                'options': {'url': f'plugin/{self.SLUG}/search'},
+                'options': {'url': f'plugin/{self.SLUG}/{path}'},
             }
+            for path, title, _source in self._pages(request)
         ]
 
     def get_ui_routes(self, request: Any, context: dict, **kwargs: Any) -> list[dict]:
-        """The search page, at /web/plugin/inventree-ai/search."""
-        if not self._search_page(request):
-            return []
+        """The pages, at /web/plugin/inventree-ai/search and .../ask."""
         return [
             {
-                'key': 'inventree-ai-search',
-                'title': 'AI Search',
-                'source': self.plugin_static_file('Search.js:RenderInvenTreeAISearch'),
-                'options': {'path': 'search'},
+                'key': f'inventree-ai-{path}',
+                'title': title,
+                'source': self.plugin_static_file(source),
+                'options': {'path': path},
             }
+            for path, title, source in self._pages(request)
         ]

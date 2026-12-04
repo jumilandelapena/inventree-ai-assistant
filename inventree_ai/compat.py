@@ -79,3 +79,52 @@ def parameter_error(record: Any, template: Any, value: str) -> str:
         # checks run again, for real, when a person approves it.
         return ''
     return ''
+
+
+def _status_class(entity: str) -> Any:
+    """InvenTree's status enumeration for a kind of record."""
+    if entity == 'stock':
+        from stock.status_codes import StockStatus
+
+        return StockStatus
+    if entity == 'build_order':
+        from build.status_codes import BuildStatus
+
+        return BuildStatus
+    from order import status_codes
+
+    return {
+        'purchase_order': status_codes.PurchaseOrderStatus,
+        'sales_order': status_codes.SalesOrderStatus,
+    }[entity]
+
+
+def status_codes(entity: str) -> dict[str, int]:
+    """Status names of a kind of record with the number stored for each.
+
+    Names are lower case with spaces: "on hold", "in progress".
+    """
+    try:
+        return {
+            item.name.lower().replace('_', ' '): int(item.value) for item in _status_class(entity)
+        }
+    except (ImportError, KeyError):
+        return {}
+
+
+def open_status_codes(entity: str) -> list[int]:
+    """The status numbers that mean an order is not finished yet."""
+    try:
+        if entity == 'build_order':
+            from build.status_codes import BuildStatusGroups
+
+            return list(BuildStatusGroups.ACTIVE_CODES)
+        from order import status_codes as codes
+
+        groups = {
+            'purchase_order': codes.PurchaseOrderStatusGroups,
+            'sales_order': codes.SalesOrderStatusGroups,
+        }[entity]
+        return list(groups.OPEN)
+    except (ImportError, KeyError, AttributeError):
+        return []

@@ -67,11 +67,22 @@ class Feature:
     # Says whether the feature makes sense for a record (a BOM import only
     # for an assembly). ``None`` means always.
     applies: Callable[[Any], bool] | None = None
+    # For a page feature that covers several kinds of record: says whether
+    # this user may use it at all. ``None`` means the usual single check.
+    allowed: Callable[[Any], bool] | None = None
 
     @property
     def access_model(self) -> str:
         """Record type the permission check applies to."""
         return self.model_type or self.access
+
+    def may_run(self, user: Any) -> bool:
+        """May this user start the feature?"""
+        if self.allowed is not None:
+            return bool(self.allowed(user))
+        from .. import compat, records
+
+        return compat.user_can(user, records.model_class(self.access_model), self.permission)
 
     def enabled(self) -> bool:
         """On when both the master switch and the feature's own switch are on."""
@@ -108,6 +119,8 @@ def registry() -> dict[str, Feature]:
         part_parameters,
         part_photo,
         part_search,
+        stock_question,
+        stock_report,
     )
 
     modules = (
@@ -120,6 +133,8 @@ def registry() -> dict[str, Feature]:
         part_bom_import,
         part_search,
         part_photo,
+        stock_question,
+        stock_report,
     )
     return {module.FEATURE.key: module.FEATURE for module in modules}
 

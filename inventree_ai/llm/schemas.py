@@ -295,3 +295,141 @@ class BomMapping(Out):
             "recognised from its values, 'low' when the file is hard to read."
         )
     )
+
+
+SpecOp = Literal[
+    'is',
+    'is_not',
+    'contains',
+    'starts_with',
+    'under',
+    'gt',
+    'gte',
+    'lt',
+    'lte',
+    'before',
+    'after',
+    'in_last_days',
+    'in_next_days',
+    'is_empty',
+    'is_not_empty',
+]
+SpecEntity = Literal['part', 'stock', 'purchase_order', 'sales_order', 'build_order', '']
+
+
+class SpecCondition(Out):
+    """One condition of a question: a field, a comparison and a value."""
+
+    field: str = Field(description='The key of a field of the chosen kind of record.')
+    op: SpecOp = Field(description='A comparison that the kind of this field allows.')
+    value: str = Field(
+        description=(
+            'The value to compare with, as text: a number such as "100", "yes" or '
+            '"no", a date as YYYY-MM-DD, a number of days, one of the listed '
+            'choices, or the text to look for. Empty for is_empty and is_not_empty.'
+        )
+    )
+
+
+class SpecSort(Out):
+    """One field to order the lines by."""
+
+    field: str = Field(description='The key of a field of the chosen kind of record.')
+    direction: Literal['asc', 'desc'] = Field(
+        description="'asc' for lowest or A first, 'desc' for highest or Z first."
+    )
+
+
+class QuestionSpec(Out):
+    """A question about the inventory as a list form (feature 10)."""
+
+    answerable: bool = Field(
+        description=(
+            'False when the question cannot be answered with the kinds of record '
+            'and fields given, or asks about a kind of record this person may not '
+            'see. Then leave entity empty and say in the interpretation what can '
+            'be asked instead.'
+        )
+    )
+    entity: SpecEntity = Field(description='The kind of record the question is about.')
+    conditions: list[SpecCondition] = Field(
+        description='Every condition the question states. All of them must hold.'
+    )
+    sort: list[SpecSort] = Field(
+        description='How to order the lines, most important first. Empty for the usual order.'
+    )
+    limit: int = Field(
+        description=(
+            'How many lines to show. Use the number the person names ("top 5"), otherwise 50.'
+        )
+    )
+    columns: list[str] = Field(
+        description='Field keys to show as columns, at most six. Empty for the usual columns.'
+    )
+    interpretation: str = Field(
+        description='One sentence, to the person, on how the question was understood.'
+    )
+    reasoning: str = Field(
+        description='One or two sentences on the choices made: the kind of record, the fields.'
+    )
+    confidence: Confidence = Field(
+        description=(
+            "'high' when the question maps cleanly onto the fields, 'medium' when a "
+            "word had to be interpreted, 'low' when the form is a guess."
+        )
+    )
+
+
+class ReportSpec(Out):
+    """A question about the inventory as a report form: one number per group (feature 11)."""
+
+    answerable: bool = Field(
+        description=(
+            'False when the question cannot be answered with the kinds of record '
+            'and fields given, or asks about a kind of record this person may not '
+            'see. Then leave entity empty and say in the interpretation what can '
+            'be asked instead.'
+        )
+    )
+    entity: SpecEntity = Field(description='The kind of record the report counts.')
+    conditions: list[SpecCondition] = Field(
+        description='Conditions a record must meet to be counted. All of them must hold.'
+    )
+    group_by: str = Field(
+        description=(
+            'The key of a field marked "can group" to split the number by. Empty '
+            'for one number over all records.'
+        )
+    )
+    bucket: Literal['', 'day', 'week', 'month', 'quarter', 'year'] = Field(
+        description='Only when group_by is a date: the size of the time steps. Otherwise empty.'
+    )
+    measure: Literal['count', 'sum', 'avg', 'min', 'max'] = Field(
+        description="'count' counts records. The others work on measure_field."
+    )
+    measure_field: str = Field(
+        description='The key of a field marked "can add up". Empty when measure is count.'
+    )
+    chart: Literal['bar', 'line', 'share', 'table'] = Field(
+        description=(
+            "'line' for a number over time, 'share' for the parts of a whole with few "
+            "groups, 'bar' to compare groups, 'table' when a chart adds nothing."
+        )
+    )
+    order: Literal['value_desc', 'value_asc', 'label_asc'] = Field(
+        description='How to order the groups: largest first, smallest first, or by name.'
+    )
+    limit: int = Field(description='How many groups to show at most. Usually 20.')
+    title: str = Field(description='A short title for the report, at most 80 characters.')
+    interpretation: str = Field(
+        description='One sentence, to the person, on how the question was understood.'
+    )
+    reasoning: str = Field(
+        description='One or two sentences on the choices made: what is counted and by what.'
+    )
+    confidence: Confidence = Field(
+        description=(
+            "'high' when the question maps cleanly onto the fields, 'medium' when a "
+            "word had to be interpreted, 'low' when the form is a guess."
+        )
+    )

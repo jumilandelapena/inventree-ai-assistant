@@ -130,6 +130,7 @@ def mocks() -> dict[str, Callable[[dict[str, Any]], dict[str, Any]]]:
     """The mock function of every task, by task key."""
     from . import mock_catalogue as catalogue
     from . import mock_documents as documents
+    from . import mock_questions as questions
 
     return {
         'part_copy': part_copy,
@@ -141,6 +142,8 @@ def mocks() -> dict[str, Callable[[dict[str, Any]], dict[str, Any]]]:
         'datasheet_values': documents.datasheet_values,
         'label_reading': documents.label_reading,
         'bom_mapping': documents.bom_mapping,
+        'question_spec': questions.question_spec,
+        'report_spec': questions.report_spec,
     }
 
 

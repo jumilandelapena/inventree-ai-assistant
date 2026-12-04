@@ -335,6 +335,18 @@ FACTS = {
             {'field': 'raw_amount', 'label': 'Amount'},
         ],
     },
+    'question_spec': {
+        'question': 'resistors with less than 100 in stock',
+        'today': '2026-12-05',
+        'may_see': ['part', 'stock'],
+        'categories': ['Electronics', 'Electronics/Passives/Resistors'],
+    },
+    'report_spec': {
+        'question': 'how many parts per category',
+        'today': '2026-12-05',
+        'may_see': ['part', 'stock'],
+        'categories': ['Electronics', 'Electronics/Passives/Resistors'],
+    },
 }
 
 

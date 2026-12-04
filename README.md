@@ -15,8 +15,9 @@ its own.
 
 ## What it does today
 
-Version 0.3.0 has nine features, all about parts. Three of them read a
-file: a PDF, a photo or a spreadsheet.
+Version 0.4.0 has eleven features. Nine are about parts, and three of
+those read a file: a PDF, a photo or a spreadsheet. Two answer questions
+about the whole inventory in plain words.
 
 On the **AI Assistant** panel of a part:
 
@@ -75,6 +76,28 @@ On its own page, **AI Search** in the top bar:
 To try the three file features without an API key, use the sample files in
 [demo/](demo/README.md).
 
+On its own page, **AI Ask** in the top bar:
+
+- **Questions.** Ask "capacitors with less than 5000 in stock", "overdue
+  purchase orders" or "stock that expires in the next 30 days". You get a
+  list of parts, stock items, purchase orders, sales orders or build
+  orders, and every line links to the record.
+- **Reports.** Ask "how many parts per category", "stock value by
+  location" or "purchase orders per month". You get a chart and its
+  numbers: bars to compare groups, a line over time, one bar split into
+  parts for the shares of a whole, or simply the number.
+
+Under every answer the page says what was run, in one sentence, and shows
+the exact form on request. Nothing is changed by asking, and you only get
+records you may view.
+
+| | |
+| --- | --- |
+| A question, the list, and what ran | A report that compares groups |
+| ![A question answered with a list](docs/img/ask-list.png) | ![A report as bars](docs/img/ask-report-bars.png) |
+| A number over time | The shares of a whole |
+| ![A report as a line over time](docs/img/ask-report-line.png) | ![A report as one bar split into parts](docs/img/ask-report-share.png) |
+
 Everything a feature needs is in place and tested:
 
 - background jobs, so a slow model call never blocks the page
@@ -93,8 +116,8 @@ on its own.
 | --- | --- | --- |
 | 0.1.0 | Foundation | Part description and keywords |
 | 0.2.0 | Parts | Category, parameters, duplicates, alternatives, search in plain words |
-| **0.3.0** (this release) | Documents | Data sheet reader, photo to part, messy BOM import |
-| 0.4.0 | Questions | Plain-English stock questions and reports |
+| 0.3.0 | Documents | Data sheet reader, photo to part, messy BOM import |
+| **0.4.0** (this release) | Questions | Plain-English stock questions and reports |
 | 0.5.0 | Advice | Reorder advisor, build risk, stock anomalies, BOM check, storage location |
 | 0.6.0 | Orders | Quote to purchase order, email to sales order, order status, return triage |
 | 0.7.0 | Operations | Packing slip receiving, weekly digest, history summary, template drafts, build checklist |
@@ -122,7 +145,9 @@ Six rules hold for every feature.
    *view* role see the panel but cannot use it. Without the view role there
    is no panel. Searching, by words or by photo, changes nothing, so the
    *view* role is enough for it. An uploaded file can only be used by the
-   person who uploaded it.
+   person who uploaded it. A question is answered only from the kinds of
+   record the person may view: someone without the purchase order role
+   gets no purchase orders, however the question is put.
 4. **Mock by default.** With no API key, a built-in mock answers from simple
    rules. It is free, needs no network, gives the same answer for the same
    input, and passes the same schema checks as the real model. Every test and
@@ -176,6 +201,47 @@ there are more literal.
 The index updates itself when parts change, lives in the plugin's own table
 and needs no extra service.
 
+### Questions: the model fills in a form, the database answers
+
+A question in plain words has to become a database query somehow. Letting
+a model write SQL would be the short way and the dangerous one. This plugin
+never does that.
+
+1. The model gets the question and a fixed list of what can be asked
+   about: five kinds of record, each with named fields (a part has a
+   category, a stock level, a minimum; an order has a status, a supplier,
+   a target date) and the comparisons each field allows.
+2. It answers with a **form**: the kind of record, conditions such as
+   `in_stock` `lt` `5000`, an order and a limit. For a report it adds what
+   to count or add up and what to group by.
+3. The plugin **checks** the form. A field that is not on the list, a
+   comparison a field does not allow or a value of the wrong type stops
+   it. A condition is never quietly dropped, because the answer would
+   then be to a different question.
+4. The plugin builds the query with Django's ORM from the checked form,
+   after InvenTree's own check that this person may view that kind of
+   record. What a person typed is only ever a value to compare with. It
+   cannot become a field name, a table or a piece of SQL.
+5. The answer shows the lines or the chart, and the form that ran.
+
+So the model decides what the question means, and nothing else. Every
+number on the page is counted by the database. A question that the list
+of fields cannot answer ("who changed this part?") is refused with a
+plain message, not answered with a guess.
+
+Two details that keep the numbers honest:
+
+- A time line fills quiet months with zero, so a gap shows as a dip and
+  not as a straight line between its neighbours. Averages get no made-up
+  zeroes.
+- Money is added up as it is stored. When orders are in several
+  currencies, the report says so under the chart.
+
+The charts are drawn by the plugin (InvenTree gives plugins no chart
+library). Their colours are a fixed set that was checked for
+colour-blind readers on the light and on the dark theme. A chart can be
+read with the keyboard, and its numbers are one click away as a table.
+
 ### Reading files
 
 A file is checked before it is stored or sent, and a file that is too large
@@ -204,7 +270,7 @@ You need InvenTree **1.7 or newer** with plugins enabled.
 2. Add this line to your `plugins.txt` and install it:
 
    ```
-   inventree-ai-assistant @ https://github.com/jumilandelapena/inventree-ai-assistant/releases/download/v0.3.0/inventree_ai_assistant-0.3.0-py3-none-any.whl
+   inventree-ai-assistant @ https://github.com/jumilandelapena/inventree-ai-assistant/releases/download/v0.4.0/inventree_ai_assistant-0.4.0-py3-none-any.whl
    ```
 
    ```bash
@@ -220,7 +286,7 @@ You need InvenTree **1.7 or newer** with plugins enabled.
    ```
 
 5. Open any part. The **AI Assistant** panel is in the list on the left, and
-   **AI Search** is in the top bar.
+   **AI Search** and **AI Ask** are in the top bar.
 
 It now runs on the mock backend. For real answers, add a Claude API key in the
 plugin's settings, or set the `ANTHROPIC_API_KEY` environment variable for the
@@ -253,6 +319,8 @@ cost.
 | Feature: data sheet reader | on | Read parameter values from a PDF attached to a part. |
 | Feature: find a part by photo | on | Read a label in a photo and look the part up, on the AI Search page. |
 | Feature: BOM import | on | Match the columns of a parts list for the import of a BOM. |
+| Feature: questions | on | Ask about parts, stock and orders in plain words, on the AI Ask page. |
+| Feature: reports | on | Ask for a figure or a breakdown and get a chart, on the AI Ask page. |
 
 A feature that is switched off disappears from the interface, and its
 endpoint answers "not found".
@@ -275,6 +343,12 @@ endpoint answers "not found".
   - a parts list: the file name and the first 25 lines (at most 30 columns,
     60 characters per cell), which is enough to match the columns. The rest
     of the file is not sent.
+- A question sends the typed text, today's date and lists of *names*, so
+  that "resistors" or "Mouser" can be matched to a real record: up to 80
+  category paths, 60 location paths, 40 supplier names and 40 customer
+  names, and only those the person may view. No part, no stock level, no
+  price and no order leaves the server. The answer is worked out in your
+  database and is never sent to the model.
 - Each call is logged with its input, output and cached tokens, the request
   id, and the cost worked out from the price table.
 - Requests use structured output, so the answer is always valid JSON of a
@@ -328,6 +402,8 @@ inventree_ai/
   embeddings.py  the text index (pure Python)
   index.py       keeps the index in step with the parts
   facts.py       what is sent about a part
+  specs.py       the form a question becomes, and the checks on it (pure Python)
+  queries.py     runs a checked form with the ORM, after the permission check
   files.py       checks on PDFs, photos and spreadsheets (size, type, pages)
   tables.py      reads CSV, TSV and Excel into rows
   documents.py   uploads: who owns them, when they are deleted
@@ -336,8 +412,8 @@ inventree_ai/
   models.py      AIJob, AIProposal, AIUsageLog, AIEmbedding, AIDocument
   api/           REST endpoints under /plugin/inventree-ai/
   tests/         tests that run inside InvenTree
-frontend/        React panel, search page, dashboard item, settings page,
-                 Playwright tests
+frontend/        React panel, search page, ask page with its charts,
+                 dashboard item, settings page, Playwright tests
 tests_pure/      tests with no Django
 demo/            sample files for the features that read a file
 ```
