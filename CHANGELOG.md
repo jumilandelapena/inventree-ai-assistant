@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.0
+
+Parts and catalogue: five new features and the text index behind them.
+
+- Category: suggests the category a part belongs in, with the reason.
+- Parameters: fills in empty parameters from the name and description, and
+  questions values copied from the category default. Each value shows where
+  it came from. Rows can be left out before approving.
+- Duplicates: finds parts that are the same item entered twice and proposes
+  to link them as related parts.
+- Alternatives: grades parts of the same category as drop-in, close or
+  needs-a-check replacements, with stock on hand.
+- AI Search: a page in the top bar to search parts in plain words. Open to
+  everyone who may view parts.
+- A local text index (pure Python, no extra service) picks the candidates
+  that the model then judges. It updates itself when parts change.
+- Proposals are now shown row by row. A parameter changed by someone else
+  after the suggestion is never overwritten.
+- New switch per feature in the plugin settings.
+- Database: one new table and one new column (migration 0002). Run
+  `invoke migrate` and `invoke static` after upgrading.
+
 ## 0.1.0
 
 First release: the foundation and the first feature.

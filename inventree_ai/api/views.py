@@ -49,14 +49,14 @@ class StatusView(AIView):
             'model': gateway_config.model,
             'features': [
                 {
-                    'key': feature.key,
-                    'title': feature.title,
-                    'description': feature.description,
-                    'model_type': feature.model_type,
-                    'enabled': feature.enabled(),
-                    'can_run': compat.user_can(
-                        request.user, records.model_class(feature.model_type), feature.permission
+                    **feature.info(
+                        compat.user_can(
+                            request.user,
+                            records.model_class(feature.access_model),
+                            feature.permission,
+                        )
                     ),
+                    'enabled': feature.enabled(),
                 }
                 for feature in features.registry().values()
             ],
@@ -74,7 +74,7 @@ class JobListView(AIView):
     """Start a job."""
 
     def post(self, request: Request) -> Response:
-        """Queue one feature run on one record."""
+        """Queue one run of a feature, on a record or (for a page feature) on its own."""
         serializer = JobCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         job = jobs.start(
@@ -127,7 +127,9 @@ class ProposalApproveView(AIView):
         """Apply the (possibly edited) values and close the proposal."""
         serializer = ApproveSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        proposal = proposals.approve(pk, request, serializer.validated_data['payload'])
+        proposal = proposals.approve(
+            pk, request, serializer.validated_data['values'], serializer.validated_data['skip']
+        )
         code = (
             status.HTTP_409_CONFLICT
             if proposal.status == AIProposal.Status.FAILED

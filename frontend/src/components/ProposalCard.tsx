@@ -2,33 +2,16 @@ import {
   Badge,
   Button,
   Card,
+  Checkbox,
   Group,
   Stack,
   Text,
   Textarea
 } from '@mantine/core';
-import { IconCheck, IconX } from '@tabler/icons-react';
+import { IconArrowRight, IconCheck, IconX } from '@tabler/icons-react';
 import { useState } from 'react';
 
-import type { Proposal } from '../api';
-
-const LABELS: Record<string, string> = {
-  description: 'Description',
-  keywords: 'Keywords'
-};
-
-/** Fields are shown in this order (the stored JSON does not keep one). */
-const ORDER = ['description', 'keywords'];
-
-function position(field: string): number {
-  const index = ORDER.indexOf(field);
-  return index === -1 ? ORDER.length : index;
-}
-
-const LIMITS: Record<string, number> = {
-  description: 250,
-  keywords: 250
-};
+import type { Decision, Proposal, ProposalRow } from '../api';
 
 const CONFIDENCE_COLOR: Record<string, string> = {
   high: 'green',
@@ -36,13 +19,14 @@ const CONFIDENCE_COLOR: Record<string, string> = {
   low: 'gray'
 };
 
-function label(field: string): string {
-  return LABELS[field] ?? field;
+function tooLong(row: ProposalRow, value: string): boolean {
+  return row.limit !== null && value.length > row.limit;
 }
 
 /**
- * One suggestion: the current value next to the suggested one.
- * The suggested text can be edited before it is approved.
+ * One suggestion, row by row: what is there now next to what is suggested.
+ * Editable rows can be changed, optional rows can be left out, and only then
+ * is the suggestion approved or rejected.
  */
 export function ProposalCard({
   proposal,
@@ -52,27 +36,47 @@ export function ProposalCard({
 }: Readonly<{
   proposal: Proposal;
   busy: boolean;
-  onApprove: (payload: Record<string, string>) => void;
+  onApprove: (decision: Decision) => void;
   onReject: () => void;
 }>) {
-  const [values, setValues] = useState<Record<string, string>>(
-    proposal.payload
+  const [values, setValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      proposal.rows
+        .filter((row) => row.editable)
+        .map((row) => [row.key, row.proposed])
+    )
   );
-  const fields = Object.keys(proposal.payload).sort(
-    (a, b) => position(a) - position(b) || a.localeCompare(b)
-  );
-  const tooLong = fields.some(
-    (field) => (values[field] ?? '').length > (LIMITS[field] ?? 250)
-  );
+  const [skipped, setSkipped] = useState<string[]>([]);
+
+  const locked = busy || !proposal.can_decide;
+  const included = proposal.rows.filter((row) => !skipped.includes(row.key));
+  const invalid =
+    included.length === 0 ||
+    included.some((row) => row.editable && tooLong(row, values[row.key] ?? ''));
+
+  const toggle = (key: string, include: boolean) =>
+    setSkipped(include ? skipped.filter((k) => k !== key) : [...skipped, key]);
+
+  const approve = () => {
+    // Only what the person changed is sent. The rest stays as suggested.
+    const edited: Record<string, string> = {};
+    for (const row of included) {
+      if (row.editable && values[row.key] !== row.proposed) {
+        edited[row.key] = values[row.key];
+      }
+    }
+    onApprove({ values: edited, skip: skipped });
+  };
 
   return (
     <Card withBorder padding='md' data-testid='ai-proposal'>
       <Stack gap='sm'>
-        <Group justify='space-between' wrap='nowrap'>
-          <Text fw={600}>Suggestion</Text>
+        <Group justify='space-between' wrap='nowrap' align='flex-start'>
+          <Text fw={600}>{proposal.title || 'Suggestion'}</Text>
           {proposal.confidence && (
             <Badge
               variant='light'
+              style={{ flexShrink: 0 }}
               color={CONFIDENCE_COLOR[proposal.confidence] ?? 'gray'}
             >
               {proposal.confidence} confidence
@@ -84,32 +88,67 @@ export function ProposalCard({
             {proposal.summary}
           </Text>
         )}
-        {fields.map((field) => (
-          <Stack gap={4} key={field}>
-            <Text size='sm' fw={500}>
-              {label(field)}
-            </Text>
-            <Text size='sm' c='dimmed'>
-              Now: {proposal.current[field] || '(empty)'}
-            </Text>
-            <Textarea
-              aria-label={`Suggested ${label(field).toLowerCase()}`}
-              autosize
-              minRows={1}
-              maxRows={4}
-              disabled={busy || !proposal.can_decide}
-              value={values[field] ?? ''}
-              error={
-                (values[field] ?? '').length > (LIMITS[field] ?? 250)
-                  ? `At most ${LIMITS[field] ?? 250} characters`
-                  : undefined
-              }
-              onChange={(event) =>
-                setValues({ ...values, [field]: event.currentTarget.value })
-              }
-            />
-          </Stack>
-        ))}
+        {proposal.rows.map((row) => {
+          const use = !skipped.includes(row.key);
+          const value = values[row.key] ?? '';
+          return (
+            <Stack gap={4} key={row.key} data-testid={`ai-row-${row.key}`}>
+              {row.optional ? (
+                <Checkbox
+                  size='sm'
+                  fw={500}
+                  label={row.label}
+                  aria-label={`Include ${row.label.toLowerCase()}`}
+                  checked={use}
+                  disabled={locked}
+                  onChange={(event) =>
+                    toggle(row.key, event.currentTarget.checked)
+                  }
+                />
+              ) : (
+                <Text size='sm' fw={500}>
+                  {row.label}
+                </Text>
+              )}
+              <Text size='sm' c='dimmed'>
+                Now: {row.current || '(empty)'}
+              </Text>
+              {row.editable ? (
+                <Textarea
+                  aria-label={`Suggested ${row.label.toLowerCase()}`}
+                  autosize
+                  minRows={1}
+                  maxRows={4}
+                  disabled={locked || !use}
+                  value={value}
+                  error={
+                    use && tooLong(row, value)
+                      ? `At most ${row.limit} characters`
+                      : undefined
+                  }
+                  onChange={(event) =>
+                    setValues({
+                      ...values,
+                      [row.key]: event.currentTarget.value
+                    })
+                  }
+                />
+              ) : (
+                <Group gap={6} wrap='nowrap' c={use ? undefined : 'dimmed'}>
+                  <IconArrowRight size={14} style={{ flexShrink: 0 }} />
+                  <Text size='sm' fw={500}>
+                    {row.proposed}
+                  </Text>
+                </Group>
+              )}
+              {row.note && (
+                <Text size='xs' c='dimmed' fs='italic'>
+                  {row.note}
+                </Text>
+              )}
+            </Stack>
+          );
+        })}
         {proposal.can_decide ? (
           <Group justify='flex-end'>
             <Button
@@ -124,8 +163,8 @@ export function ProposalCard({
               color='green'
               leftSection={<IconCheck size={16} />}
               loading={busy}
-              disabled={tooLong}
-              onClick={() => onApprove(values)}
+              disabled={invalid}
+              onClick={approve}
             >
               Approve and save
             </Button>

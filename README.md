@@ -15,15 +15,40 @@ its own.
 
 ## What it does today
 
-Version 0.1.0 is the foundation plus the first feature.
+Version 0.2.0 has six features, all about parts.
 
-- **Description and keywords for a part.** Open a part, go to the *AI
-  Assistant* panel and press *Suggest*. The assistant reads what InvenTree
-  knows about the part (name, category, parameters, supplier and manufacturer
-  part numbers) and proposes a clearer description and search keywords. You
-  can edit the text, then approve or reject it.
+On the **AI Assistant** panel of a part:
 
-Everything else a feature needs is already in place and tested:
+- **Description and keywords.** Proposes a clearer description and search
+  keywords from what InvenTree knows about the part (name, category,
+  parameters, supplier and manufacturer part numbers). You can edit the text
+  before you approve it.
+- **Category.** Says which category the part belongs in, and why. Handy for
+  parts that were filed in the wrong place or imported in bulk.
+- **Parameters.** Fills in empty parameters from the part's name and
+  description, such as `33kohm` and `0603` from `R_33K_0603_1%`. It also
+  questions values that InvenTree copied from the category default and nobody
+  checked. Every value shows where it came from, and you can leave rows out.
+- **Duplicates.** Finds parts that are the same item entered twice, even when
+  the name is spelled another way, and proposes to link them as related parts.
+- **Alternatives.** Grades the parts of the same category as *drop-in*,
+  *close* or *needs a check* replacements, with the reason and the stock on
+  hand.
+
+On its own page, **AI Search** in the top bar:
+
+- **Search in plain words.** Type "100 nF caps in 0603" or "M3 stainless
+  steel screw". The assistant lists the parts that match and says why each
+  one does. Everyone who may view parts can use it.
+
+| | |
+| --- | --- |
+| Parameters, read from the part name | Duplicates, with the proposed link |
+| ![Parameter suggestions](docs/img/parameters.png) | ![Duplicate check](docs/img/duplicates.png) |
+
+![Search in plain words](docs/img/search.png)
+
+Everything a feature needs is in place and tested:
 
 - background jobs, so a slow model call never blocks the page
 - proposals with approve and reject, written as the person who approved
@@ -39,8 +64,8 @@ on its own.
 
 | Version | Area | Features |
 | --- | --- | --- |
-| **0.1.0** (this release) | Foundation | Part description and keywords |
-| 0.2.0 | Parts | Auto-categorise, parameter suggestions, duplicate finder, alternative parts, semantic search |
+| 0.1.0 | Foundation | Part description and keywords |
+| **0.2.0** (this release) | Parts | Category, parameters, duplicates, alternatives, search in plain words |
 | 0.3.0 | Documents | Datasheet reader, photo to part, messy BOM import |
 | 0.4.0 | Questions | Plain-English stock questions and reports |
 | 0.5.0 | Advice | Reorder advisor, build risk, stock anomalies, BOM check, storage location |
@@ -57,14 +82,15 @@ Six rules hold for every feature.
    values next to the current ones. A person edits, approves or rejects it.
    The change is written inside the approval request, through InvenTree's own
    serializer, so the usual validation runs and InvenTree's audit log names
-   the person who approved.
+   the person who approved. A parameter that someone changed after the
+   suggestion was made is not overwritten: the approval is refused for it.
 2. **Every model call is a background job.** InvenTree's web client gives up
    on a request after five seconds. The API only queues a job; InvenTree's
    worker runs it; the panel polls until it is done. A job runs exactly once.
 3. **Permissions first.** To ask for a suggestion or decide one, a user needs
    InvenTree's *change* role on that kind of record. Users with only the
    *view* role see the panel but cannot use it. Without the view role there
-   is no panel.
+   is no panel. Search changes nothing, so the *view* role is enough for it.
 4. **Mock by default.** With no API key, a built-in mock answers from simple
    rules. It is free, needs no network, gives the same answer for the same
    input, and passes the same schema checks as the real model. Every test and
@@ -91,6 +117,30 @@ Panel polls the job ◄── AIProposal (pending) ◄── validated answer + 
 InvenTree serializer ─► Part updated ─► audit log
 ```
 
+### Finding candidates: a local text index
+
+Duplicates, alternatives, search and category need a short list of candidates
+before the model is asked anything. Sending the whole inventory with every
+question would be slow and costly, and the Claude API has no embeddings
+endpoint. So the plugin keeps its own small index, in pure Python:
+
+- each part's text (name, description, keywords, category, parameters, part
+  numbers) becomes a sparse vector of hashed terms;
+- terms include words, numbers joined to their unit (`5 V` and `5V` are the
+  same term), the spellings of a package (`SOT-23`, `SOT23`), a few short
+  forms (`cap` means `capacitor`) and letter triplets that forgive small typos;
+- rare terms, such as a part number, count for more than common ones, such as
+  "SMD".
+
+This matches on shared terms, not on meaning. It is the cheap first step. The
+model then judges the short list, and that is where the understanding comes
+from: it knows that a 100 nF capacitor does not answer a search for 100 pF.
+On the mock backend that second step is a set of simple rules, so results
+there are more literal.
+
+The index updates itself when parts change, lives in the plugin's own table
+and needs no extra service.
+
 ## Install
 
 You need InvenTree **1.7 or newer** with plugins enabled.
@@ -100,7 +150,7 @@ You need InvenTree **1.7 or newer** with plugins enabled.
 2. Add this line to your `plugins.txt` and install it:
 
    ```
-   inventree-ai-assistant @ https://github.com/jumilandelapena/inventree-ai-assistant/releases/download/v0.1.0/inventree_ai_assistant-0.1.0-py3-none-any.whl
+   inventree-ai-assistant @ https://github.com/jumilandelapena/inventree-ai-assistant/releases/download/v0.2.0/inventree_ai_assistant-0.2.0-py3-none-any.whl
    ```
 
    ```bash
@@ -115,7 +165,8 @@ You need InvenTree **1.7 or newer** with plugins enabled.
    invoke static
    ```
 
-5. Open any part. The **AI Assistant** panel is in the list on the left.
+5. Open any part. The **AI Assistant** panel is in the list on the left, and
+   **AI Search** is in the top bar.
 
 It now runs on the mock backend. For real answers, add a Claude API key in the
 plugin's settings, or set the `ANTHROPIC_API_KEY` environment variable for the
@@ -139,7 +190,15 @@ cost.
 | Output language | English | Language of the suggestions. |
 | Monthly budget | 0 | In US dollars. 0 means no limit. |
 | Price table (JSON) | empty | Optional override of the built-in token prices. |
-| Feature: description and keywords | on | Switch for the part description feature. |
+| Feature: description and keywords | on | Suggest a description and search keywords on the part page. |
+| Feature: category | on | Suggest the category a part belongs in. |
+| Feature: parameters | on | Fill in missing parameter values of a part. |
+| Feature: duplicates | on | Find parts that are the same item entered twice. |
+| Feature: alternatives | on | Find parts that could replace a part. |
+| Feature: AI part search | on | The page to search parts in plain words. |
+
+A feature that is switched off disappears from the interface, and its
+endpoint answers "not found".
 
 ## Cost and privacy
 
@@ -148,6 +207,10 @@ cost.
 - On the Claude backend, a call sends the facts of the one record the user is
   looking at. For a part that is its name, description, keywords, category,
   units, parameters, notes, and supplier and manufacturer part numbers.
+- Features that compare also send a short list of candidates picked by the
+  local index: at most 40 categories, or at most 25 parts with the same kind
+  of facts. A search sends the typed text and its candidates. The rest of the
+  inventory never leaves the server.
 - Each call is logged with its input, output and cached tokens, the request
   id, and the cost worked out from the price table.
 - Requests use structured output, so the answer is always valid JSON of a
@@ -198,12 +261,16 @@ inventree_ai/
   core.py        plugin class: settings, routes, UI hooks
   llm/           gateway (Claude and mock), tasks, schemas, prices, input guard
   features/      one module per feature
+  embeddings.py  the text index (pure Python)
+  index.py       keeps the index in step with the parts
+  facts.py       what is sent about a part
   jobs.py        background jobs
-  proposals.py   approve and reject
-  models.py      AIJob, AIProposal, AIUsageLog
+  proposals.py   approve and reject, one "kind" per sort of change
+  models.py      AIJob, AIProposal, AIUsageLog, AIEmbedding
   api/           REST endpoints under /plugin/inventree-ai/
   tests/         tests that run inside InvenTree
-frontend/        React panel, dashboard item, settings page, Playwright tests
+frontend/        React panel, search page, dashboard item, settings page,
+                 Playwright tests
 tests_pure/      tests with no Django
 ```
 
@@ -211,7 +278,7 @@ tests_pure/      tests with no Django
 
 Deactivate the plugin in the Admin Center, remove its line from `plugins.txt`
 and run `pip uninstall inventree-ai-assistant`. InvenTree keeps working. The
-plugin's three tables (`inventree_ai_*`) stay in the database with their
+plugin's four tables (`inventree_ai_*`) stay in the database with their
 history. To drop them, run this *before* uninstalling, while the plugin is
 still active:
 

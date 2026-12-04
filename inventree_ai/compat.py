@@ -52,3 +52,30 @@ def offload(taskname: str, *args: Any, timeout: int | None = None) -> str | bool
     if timeout and 'timeout' in supported:
         options['timeout'] = timeout
     return offload_task(taskname, *args, **options)
+
+
+def parameter_error(record: Any, template: Any, value: str) -> str:
+    """Why InvenTree would refuse this parameter value, or '' when it would not.
+
+    Runs InvenTree's own checks (choices, units, validation plugins) on an
+    unsaved row, so a value InvenTree cannot read is never suggested.
+    """
+    from common.models import Parameter
+    from django.contrib.contenttypes.models import ContentType
+    from django.core.exceptions import ValidationError
+
+    parameter = Parameter(
+        template=template,
+        model_type=ContentType.objects.get_for_model(type(record)),
+        model_id=record.pk,
+        data=value,
+    )
+    try:
+        parameter.clean()
+    except ValidationError as exc:
+        return ' '.join(exc.messages)
+    except Exception:
+        # An unexpected failure here must not hide the suggestion. The same
+        # checks run again, for real, when a person approves it.
+        return ''
+    return ''

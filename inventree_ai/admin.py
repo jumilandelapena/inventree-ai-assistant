@@ -2,7 +2,24 @@
 
 from django.contrib import admin
 
-from .models import AIJob, AIProposal, AIUsageLog
+from .models import AIEmbedding, AIJob, AIProposal, AIUsageLog
+
+
+def register(model):
+    """Register an admin class for a model, replacing an earlier registration.
+
+    InvenTree reloads this module when plugins are reloaded and one of the
+    plugin's models has no admin class yet. Plain ``admin.register`` would then
+    fail for the models that already have one.
+    """
+
+    def wrap(admin_class):
+        if admin.site.is_registered(model):
+            admin.site.unregister(model)
+        admin.site.register(model, admin_class)
+        return admin_class
+
+    return wrap
 
 
 class ReadOnlyAdmin(admin.ModelAdmin):
@@ -17,7 +34,7 @@ class ReadOnlyAdmin(admin.ModelAdmin):
         return False
 
 
-@admin.register(AIJob)
+@register(AIJob)
 class AIJobAdmin(ReadOnlyAdmin):
     """Background jobs."""
 
@@ -34,7 +51,7 @@ class AIJobAdmin(ReadOnlyAdmin):
     list_filter = ('status', 'feature', 'backend')
 
 
-@admin.register(AIProposal)
+@register(AIProposal)
 class AIProposalAdmin(ReadOnlyAdmin):
     """Suggested changes."""
 
@@ -51,7 +68,7 @@ class AIProposalAdmin(ReadOnlyAdmin):
     list_filter = ('status', 'kind', 'feature')
 
 
-@admin.register(AIUsageLog)
+@register(AIUsageLog)
 class AIUsageLogAdmin(ReadOnlyAdmin):
     """Token usage and cost."""
 
@@ -66,3 +83,11 @@ class AIUsageLogAdmin(ReadOnlyAdmin):
         'user',
     )
     list_filter = ('feature', 'backend', 'llm_model')
+
+
+@register(AIEmbedding)
+class AIEmbeddingAdmin(ReadOnlyAdmin):
+    """Search vectors. Deleting them is safe: they are rebuilt on the next search."""
+
+    list_display = ('pk', 'model_type', 'model_id', 'updated')
+    list_filter = ('model_type',)

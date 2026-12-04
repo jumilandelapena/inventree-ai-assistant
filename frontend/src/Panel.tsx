@@ -18,9 +18,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
   approveProposal,
+  type Decision,
   errorMessage,
   type FeatureInfo,
   getStatus,
+  type Job,
   listProposals,
   type Proposal,
   rejectProposal,
@@ -28,10 +30,11 @@ import {
   startJob,
   waitForJob
 } from './api';
+import { MatchList } from './components/MatchList';
 import { ProposalCard } from './components/ProposalCard';
 
 /**
- * One feature on the record page: a button that asks for a suggestion, and
+ * One feature on the record page: a button that starts it, what it found, and
  * the suggestions that are waiting for a decision.
  */
 function FeatureSection({
@@ -49,6 +52,7 @@ function FeatureSection({
   const [deciding, setDeciding] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [result, setResult] = useState<Job['result']>(null);
   const [proposals, setProposals] = useState<Proposal[]>([]);
 
   // Polling stops when the panel is closed or another record is opened.
@@ -82,6 +86,7 @@ function FeatureSection({
     setProposals([]);
     setError(null);
     setNote(null);
+    setResult(null);
     reload();
   }, [reload]);
 
@@ -89,6 +94,7 @@ function FeatureSection({
     setWorking(true);
     setError(null);
     setNote(null);
+    setResult(null);
     try {
       const started = await startJob(context.api, feature.key, modelId);
       const job = await waitForJob(context.api, started, () => !alive.current);
@@ -96,7 +102,9 @@ function FeatureSection({
         return;
       }
       if (job.status === 'error') {
-        setError(job.error || 'The suggestion could not be made.');
+        setError(job.error || 'That could not be done.');
+      } else if (feature.view === 'matches') {
+        setResult(job.result);
       } else if (job.result && job.result.proposal === null) {
         setNote(job.result.message ?? 'Nothing to change.');
       }
@@ -113,12 +121,12 @@ function FeatureSection({
   }, [context.api, feature.key, modelId, reload]);
 
   const decide = useCallback(
-    async (proposal: Proposal, payload: Record<string, string> | null) => {
+    async (proposal: Proposal, decision: Decision | null) => {
       setDeciding(proposal.pk);
       setError(null);
       try {
-        if (payload) {
-          await approveProposal(context.api, proposal.pk, payload);
+        if (decision) {
+          await approveProposal(context.api, proposal.pk, decision);
           notifications.show({
             title: 'Saved',
             message: 'The suggestion was applied to this record.',
@@ -169,13 +177,13 @@ function FeatureSection({
             disabled={working || !feature.can_run}
             onClick={suggest}
           >
-            {working ? 'Thinking...' : 'Suggest'}
+            {working ? 'Thinking...' : feature.action || 'Suggest'}
           </Button>
         </Group>
         {!feature.can_run && (
           <Text size='sm' c='dimmed'>
             You can see suggestions here, but you need permission to edit this
-            record to ask for one.
+            record to start this.
           </Text>
         )}
         {error && (
@@ -188,12 +196,25 @@ function FeatureSection({
             {note}
           </Alert>
         )}
+        {result && (
+          <Stack gap='xs' data-testid='ai-result'>
+            {result.summary && <Text size='sm'>{result.summary}</Text>}
+            {result.matches && result.matches.length > 0 && (
+              <MatchList context={context} matches={result.matches} />
+            )}
+            {(result.ruled_out ?? 0) > 0 && (
+              <Text size='xs' c='dimmed'>
+                {result.ruled_out} other candidate(s) were ruled out.
+              </Text>
+            )}
+          </Stack>
+        )}
         {proposals.map((proposal) => (
           <ProposalCard
             key={proposal.pk}
             proposal={proposal}
             busy={deciding === proposal.pk}
-            onApprove={(payload) => decide(proposal, payload)}
+            onApprove={(decision) => decide(proposal, decision)}
             onReject={() => decide(proposal, null)}
           />
         ))}

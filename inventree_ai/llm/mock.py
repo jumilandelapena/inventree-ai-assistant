@@ -126,11 +126,20 @@ def part_copy(facts: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-MOCKS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
-    'part_copy': part_copy,
-}
+def mocks() -> dict[str, Callable[[dict[str, Any]], dict[str, Any]]]:
+    """The mock function of every task, by task key."""
+    from . import mock_catalogue as catalogue
+
+    return {
+        'part_copy': part_copy,
+        'category_pick': catalogue.category_pick,
+        'parameter_values': catalogue.parameter_values,
+        'duplicate_check': catalogue.duplicate_check,
+        'alternatives': catalogue.alternatives,
+        'search_ranking': catalogue.search_ranking,
+    }
 
 
 def answer(task_key: str, request: Any) -> dict[str, Any]:
     """The mock's raw answer for one request (validated by the gateway)."""
-    return MOCKS[task_key](request.facts)
+    return mocks()[task_key](request.facts)

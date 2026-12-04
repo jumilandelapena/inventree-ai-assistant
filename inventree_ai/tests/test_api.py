@@ -8,9 +8,7 @@ from unittest import skipUnless
 
 from django.contrib.auth import get_user_model
 from django.test import RequestFactory
-from InvenTree.unit_test import InvenTreeAPITestCase
-from part.models import Part, PartCategory
-from plugin import registry
+from part.models import Part
 
 from inventree_ai import jobs
 from inventree_ai.models import AIJob, AIProposal, AIUsageLog
@@ -20,81 +18,7 @@ try:
 except ImportError:  # InvenTree versions without the audit log
     AuditLogEntry = None
 
-BASE = '/plugin/inventree-ai/'
-FEATURE = 'part_description'
-
-_urls_registered = False
-
-
-def activate_plugin():
-    """Switch the plugin on for the current test.
-
-    Plugins start inactive in a fresh test database, and InvenTree only serves
-    the URLs of active plugins. The first call reloads the registry so the
-    URLs get registered (slow, about a minute). That part lives in memory, so
-    later tests only need to set the flag again after their rollback.
-    """
-    global _urls_registered
-    plugin_config = registry.get_plugin_config('inventree-ai')
-    plugin_config.active = True
-    plugin_config.save(no_reload=True)
-    if not _urls_registered:
-        registry.reload_plugins(full_reload=True, force_reload=True)
-        _urls_registered = True
-
-
-class PluginTestCase(InvenTreeAPITestCase):
-    """A part to work on, a user who may change parts, and the mock backend."""
-
-    roles = ['part.view', 'part.change']
-
-    @classmethod
-    def setUpTestData(cls):
-        super().setUpTestData()
-        cls.category = PartCategory.objects.create(name='Resistors', description='Resistors')
-        cls.part = Part.objects.create(
-            name='R_10K_0805_1%',
-            description='10K resistor',
-            category=cls.category,
-            component=True,
-        )
-
-    def setUp(self):
-        super().setUp()
-        self.ensurePluginsLoaded()
-        activate_plugin()
-        self.plugin = registry.get_plugin('inventree-ai')
-        self.assertIsNotNone(self.plugin, 'the plugin is not active in this test run')
-        for key, value in {
-            'AI_ENABLED': True,
-            'BACKEND': 'mock',
-            'API_KEY': '',
-            'MONTHLY_BUDGET_USD': 0,
-            'FEATURE_PART_DESCRIPTION': True,
-        }.items():
-            self.plugin.set_setting(key, value)
-
-    def start_job(self, expected_code=201, **overrides):
-        data = {'feature': FEATURE, 'model_id': self.part.pk, **overrides}
-        return self.post(f'{BASE}jobs/', data, expected_code=expected_code, format='json')
-
-    def new_proposal(self) -> AIProposal:
-        response = self.start_job()
-        self.assertEqual(response.data['status'], 'done', response.data)
-        return AIProposal.objects.get(pk=response.data['result']['proposal'])
-
-    def approve(self, proposal, data=None, expected_code=200):
-        url = f'{BASE}proposals/{proposal.pk}/approve/'
-        return self.post(url, data or {}, expected_code=expected_code, format='json')
-
-    def reject(self, proposal, expected_code=200):
-        url = f'{BASE}proposals/{proposal.pk}/reject/'
-        return self.post(url, {}, expected_code=expected_code, format='json')
-
-    def only_roles(self, *roles):
-        self.clearRoles()
-        for role in roles:
-            self.assignRole(role=role)
+from .base import BASE, FEATURE, PluginTestCase
 
 
 class StatusTests(PluginTestCase):
@@ -229,12 +153,27 @@ class ProposalTests(PluginTestCase):
     def test_approve_accepts_the_persons_edits(self):
         proposal = self.new_proposal()
         edited = {'description': 'Thick film resistor 10 kOhm'}
-        data = self.approve(proposal, {'payload': edited}).data
+        data = self.approve(proposal, {'values': edited, 'skip': ['keywords']}).data
         self.assertEqual(data['applied'], edited)
         self.part.refresh_from_db()
         self.assertEqual(self.part.description, 'Thick film resistor 10 kOhm')
-        # Keywords were left out of the edit, so they stay as they were.
+        # The keywords row was left out, so they stay as they were.
         self.assertFalse(self.part.keywords)
+
+    def test_rows_show_current_and_suggested_values(self):
+        proposal = self.new_proposal()
+        rows = self.get(f'{BASE}proposals/', {'model_type': 'part'}).data[0]['rows']
+        self.assertEqual([row['key'] for row in rows], ['description', 'keywords'])
+        self.assertEqual(rows[0]['current'], '10K resistor')
+        self.assertEqual(rows[0]['proposed'], proposal.payload['description'])
+        self.assertTrue(rows[0]['editable'])
+        self.assertEqual(rows[0]['limit'], 250)
+
+    def test_leaving_out_every_row_is_refused(self):
+        proposal = self.new_proposal()
+        self.approve(proposal, {'skip': ['description', 'keywords']}, expected_code=400)
+        proposal.refresh_from_db()
+        self.assertEqual(proposal.status, 'pending')
 
     def test_a_proposal_is_decided_only_once(self):
         proposal = self.new_proposal()
@@ -250,9 +189,10 @@ class ProposalTests(PluginTestCase):
 
     def test_fields_outside_the_whitelist_are_refused(self):
         proposal = self.new_proposal()
-        self.approve(proposal, {'payload': {'name': 'Hacked'}}, expected_code=400)
-        self.approve(proposal, {'payload': {'description': 'x' * 251}}, expected_code=400)
-        self.approve(proposal, {'payload': {'description': 5}}, expected_code=400)
+        self.approve(proposal, {'values': {'name': 'Hacked'}}, expected_code=400)
+        self.approve(proposal, {'values': {'description': 'x' * 251}}, expected_code=400)
+        self.approve(proposal, {'values': {'description': {'not': 'text'}}}, expected_code=400)
+        self.approve(proposal, {'skip': ['name']}, expected_code=400)
         proposal.refresh_from_db()
         self.assertEqual(proposal.status, 'pending')
         self.part.refresh_from_db()

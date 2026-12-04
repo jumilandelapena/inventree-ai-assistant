@@ -105,6 +105,36 @@ class InvenTreeAI(AppMixin, SettingsMixin, UrlsMixin, UserInterfaceMixin, InvenT
             'validator': bool,
             'default': True,
         },
+        'FEATURE_PART_CATEGORY': {
+            'name': 'Feature: category',
+            'description': 'Suggest the category a part belongs in.',
+            'validator': bool,
+            'default': True,
+        },
+        'FEATURE_PART_PARAMETERS': {
+            'name': 'Feature: parameters',
+            'description': 'Fill in missing parameter values of a part.',
+            'validator': bool,
+            'default': True,
+        },
+        'FEATURE_PART_DUPLICATES': {
+            'name': 'Feature: duplicates',
+            'description': 'Find parts that are the same item entered twice.',
+            'validator': bool,
+            'default': True,
+        },
+        'FEATURE_PART_ALTERNATIVES': {
+            'name': 'Feature: alternatives',
+            'description': 'Find parts that could replace a part.',
+            'validator': bool,
+            'default': True,
+        },
+        'FEATURE_PART_SEARCH': {
+            'name': 'Feature: AI part search',
+            'description': 'A page to search parts in plain words.',
+            'validator': bool,
+            'default': True,
+        },
     }
 
     def setup_urls(self) -> list:
@@ -137,12 +167,7 @@ class InvenTreeAI(AppMixin, SettingsMixin, UrlsMixin, UserInterfaceMixin, InvenT
                 'source': self.plugin_static_file('Panel.js:RenderInvenTreeAIPanel'),
                 'context': {
                     'features': [
-                        {
-                            'key': feature.key,
-                            'title': feature.title,
-                            'description': feature.description,
-                            'can_run': compat.user_can(request.user, model, feature.permission),
-                        }
+                        feature.info(compat.user_can(request.user, model, feature.permission))
                         for feature in available
                     ]
                 },
@@ -163,5 +188,44 @@ class InvenTreeAI(AppMixin, SettingsMixin, UrlsMixin, UserInterfaceMixin, InvenT
                 'icon': 'ti:sparkles:outline',
                 'source': self.plugin_static_file('Dashboard.js:RenderInvenTreeAIDashboardItem'),
                 'options': {'width': 3, 'height': 2},
+            }
+        ]
+
+    def _search_page(self, request: Any) -> bool:
+        """Is the search page switched on, and may this user see parts?"""
+        from . import compat, features, records
+
+        feature = features.get('part_search')
+        return bool(
+            feature
+            and feature.enabled()
+            and compat.user_can(
+                request.user, records.model_class(feature.access_model), feature.permission
+            )
+        )
+
+    def get_ui_navigation_items(self, request: Any, context: dict, **kwargs: Any) -> list[dict]:
+        """Add "AI Search" to InvenTree's navigation."""
+        if not self._search_page(request):
+            return []
+        return [
+            {
+                'key': 'inventree-ai-search',
+                'title': 'AI Search',
+                'icon': 'ti:sparkles:outline',
+                'options': {'url': f'plugin/{self.SLUG}/search'},
+            }
+        ]
+
+    def get_ui_routes(self, request: Any, context: dict, **kwargs: Any) -> list[dict]:
+        """The search page, at /web/plugin/inventree-ai/search."""
+        if not self._search_page(request):
+            return []
+        return [
+            {
+                'key': 'inventree-ai-search',
+                'title': 'AI Search',
+                'source': self.plugin_static_file('Search.js:RenderInvenTreeAISearch'),
+                'options': {'path': 'search'},
             }
         ]
