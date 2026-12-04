@@ -1,0 +1,71 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "inventree-ai-assistant"
+description = "AI assistant plugin for InvenTree, built on the Claude API. It suggests, a person approves."
+dynamic = ["version"]
+authors = [
+    { name = "Jumilan de la Pena", email = "45249023+jumilandelapena@users.noreply.github.com" },
+]
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["inventree", "plugin", "ai", "claude", "anthropic", "inventory"]
+requires-python = ">=3.11"
+dependencies = [
+    "anthropic>=2.17,<3",
+    "pydantic>=2.7,<3",
+]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+    "Framework :: Django",
+    "Framework :: InvenTree",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.8", "build"]
+
+[project.urls]
+Homepage = "https://github.com/jumilandelapena/inventree-ai-assistant"
+Issues = "https://github.com/jumilandelapena/inventree-ai-assistant/issues"
+
+[project.entry-points."inventree_plugins"]
+InvenTreeAI = "inventree_ai.core:InvenTreeAI"
+
+[tool.setuptools.packages.find]
+include = ["inventree_ai*"]
+
+[tool.setuptools.dynamic]
+version = { attr = "inventree_ai.PLUGIN_VERSION" }
+
+[tool.pytest.ini_options]
+# Tests that need no Django. The Django tests in inventree_ai/tests run inside
+# InvenTree's own test runner (see README).
+testpaths = ["tests_pure"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["inventree_ai/migrations", "inventree_ai/static", "frontend"]
+
+[tool.ruff.format]
+quote-style = "single"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "D", "D415", "SIM", "RUF"]
+ignore = [
+    "D203",   # one blank line before class docstring (conflicts with D211)
+    "D213",   # multi-line summary on second line (conflicts with D212)
+    "D105",   # docstring in magic method
+    "D400",   # first line must end in a period (D415 also allows "?")
+    "D401",   # imperative mood: "The price of ..." reads better for helpers
+    "D107",   # docstring in __init__
+    "RUF012", # mutable class attributes: Django and plugin classes use them
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests_pure/*" = ["D"]
+"inventree_ai/tests/*" = ["D"]
