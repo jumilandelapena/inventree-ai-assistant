@@ -1,0 +1,11 @@
+Widget Controller Board - Bill of Materials,,,,,
+Revision C,,Exported 2026-11-28,,,
+,,,,,
+Item,Part Number,Designators,Qty.,Remarks,Unit cost (USD)
+1,R_100K_0603_1%,"R1, R2, R5",3,Pull-ups,0.004
+2,R_10K_0603_1%,"R3, R4",2,,0.004
+3,C_100nF_0603,C1-C6,6,Decoupling,0.011
+4,C_10uF_0805,"C7, C8",2,Bulk,0.062
+5,MAX232IDR,U2,1,RS232 level shifter,1.180
+,,,,,
+,,,Total parts: 14,,

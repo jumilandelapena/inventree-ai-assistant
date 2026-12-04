@@ -16,7 +16,7 @@ MIN_SCORE = 0.15
 MAX_QUERY = 200
 
 
-def clean_params(params: dict[str, Any]) -> dict[str, Any]:
+def clean_params(params: dict[str, Any], user: Any = None, instance: Any = None) -> dict[str, Any]:
     """The search text, trimmed. It must say something and fit on a line."""
     query = ' '.join(str(params.get('query') or '').split())
     if len(query) < 2:
@@ -27,8 +27,12 @@ def clean_params(params: dict[str, Any]) -> dict[str, Any]:
 
 
 def run(ctx: Any) -> dict[str, Any]:
+    """Search for the words the person typed."""
+    return find(ctx, ctx.params['query'])
+
+
+def find(ctx: Any, query: str) -> dict[str, Any]:
     """Shortlist parts by text match, then ask which really answer the search."""
-    query = ctx.params['query']
     hits = index.part_index().lookup(
         embeddings.embed_text(query), MAX_CANDIDATES, minimum=MIN_SCORE
     )

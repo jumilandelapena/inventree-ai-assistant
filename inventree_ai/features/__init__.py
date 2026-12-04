@@ -19,6 +19,11 @@ VIEW_PROPOSAL = 'proposal'  # a suggestion card to approve or reject
 VIEW_MATCHES = 'matches'  # a list of parts with a verdict, plus suggestion cards
 VIEW_PAGE = 'page'  # a page of its own
 
+# What a feature needs from the person before it starts.
+INPUT_NONE = ''
+INPUT_ATTACHMENT = 'attachment'  # one of the files attached to the record
+INPUT_UPLOAD = 'upload'  # a file picked from their computer or phone
+
 
 class FeatureError(Exception):
     """A feature could not produce a result. The message is shown to the user."""
@@ -49,8 +54,19 @@ class Feature:
     action: str = 'Suggest'
     # For a page feature: the record type its permission is checked on.
     access: str = ''
-    # Checks the request's ``params``. Raises a DRF ValidationError.
-    clean_params: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+    # Checks the request's ``params`` for this user and record. Raises a DRF
+    # ValidationError.
+    clean_params: Callable[[dict[str, Any], Any, Any], dict[str, Any]] | None = None
+    # What the person gives before it can start: nothing, a file that is
+    # attached to the record, or a file they pick and upload.
+    input: str = INPUT_NONE
+    # Kind of upload it takes ('photo' or 'table'), when the input is an upload.
+    upload: str = ''
+    # File types offered in the picker, such as '.pdf'.
+    accept: str = ''
+    # Says whether the feature makes sense for a record (a BOM import only
+    # for an assembly). ``None`` means always.
+    applies: Callable[[Any], bool] | None = None
 
     @property
     def access_model(self) -> str:
@@ -71,17 +87,26 @@ class Feature:
             'view': self.view,
             'model_type': self.model_type,
             'can_run': can_run,
+            'input': self.input,
+            'accept': self.accept,
         }
+
+    def suits(self, instance: Any) -> bool:
+        """Does the feature make sense for this record?"""
+        return self.applies is None or instance is None or bool(self.applies(instance))
 
 
 def registry() -> dict[str, Feature]:
     """All features by key, in display order. Imported lazily to keep start-up light."""
     from . import (
         part_alternatives,
+        part_bom_import,
         part_category,
+        part_datasheet,
         part_description,
         part_duplicates,
         part_parameters,
+        part_photo,
         part_search,
     )
 
@@ -89,9 +114,12 @@ def registry() -> dict[str, Feature]:
         part_description,
         part_category,
         part_parameters,
+        part_datasheet,
         part_duplicates,
         part_alternatives,
+        part_bom_import,
         part_search,
+        part_photo,
     )
     return {module.FEATURE.key: module.FEATURE for module in modules}
 

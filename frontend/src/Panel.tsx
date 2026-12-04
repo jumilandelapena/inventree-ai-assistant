@@ -1,14 +1,18 @@
 import {
   checkPluginVersion,
+  formatFileSize,
   type InvenTreePluginContext
 } from '@inventreedb/ui';
 import {
   Alert,
+  Anchor,
   Badge,
   Button,
   Card,
+  FileInput,
   Group,
   Loader,
+  Select,
   Stack,
   Text
 } from '@mantine/core';
@@ -17,17 +21,20 @@ import { IconSparkles } from '@tabler/icons-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
+  type AttachedFile,
   approveProposal,
   type Decision,
   errorMessage,
   type FeatureInfo,
   getStatus,
   type Job,
+  listAttachedFiles,
   listProposals,
   type Proposal,
   rejectProposal,
   type Status,
   startJob,
+  uploadFile,
   waitForJob
 } from './api';
 import { MatchList } from './components/MatchList';
@@ -54,6 +61,11 @@ function FeatureSection({
   const [note, setNote] = useState<string | null>(null);
   const [result, setResult] = useState<Job['result']>(null);
   const [proposals, setProposals] = useState<Proposal[]>([]);
+  // For a feature that reads a file: the attachments to choose from, the one
+  // chosen, or the file picked for upload.
+  const [attached, setAttached] = useState<AttachedFile[] | null>(null);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [file, setFile] = useState<File | null>(null);
 
   // Polling stops when the panel is closed or another record is opened.
   const alive = useRef(true);
@@ -82,13 +94,54 @@ function FeatureSection({
     }
   }, [context.api, modelType, modelId, feature.key]);
 
+  const loadAttached = useCallback(async () => {
+    if (feature.input !== 'attachment') {
+      return;
+    }
+    try {
+      const found = await listAttachedFiles(
+        context.api,
+        modelType,
+        modelId,
+        feature.accept || '.pdf'
+      );
+      if (alive.current) {
+        setAttached(found);
+        // The usual case is one data sheet: it is chosen right away.
+        setChosen((now) =>
+          found.some((item) => String(item.pk) === now)
+            ? now
+            : found.length === 1
+              ? String(found[0].pk)
+              : null
+        );
+      }
+    } catch (err) {
+      if (alive.current) {
+        setAttached([]);
+        setError(errorMessage(err));
+      }
+    }
+  }, [context.api, modelType, modelId, feature.input, feature.accept]);
+
   useEffect(() => {
     setProposals([]);
     setError(null);
     setNote(null);
     setResult(null);
+    setAttached(null);
+    setChosen(null);
+    setFile(null);
     reload();
-  }, [reload]);
+    loadAttached();
+  }, [reload, loadAttached]);
+
+  const ready =
+    feature.input === 'attachment'
+      ? chosen !== null
+      : feature.input === 'upload'
+        ? file !== null
+        : true;
 
   const suggest = useCallback(async () => {
     setWorking(true);
@@ -96,7 +149,13 @@ function FeatureSection({
     setNote(null);
     setResult(null);
     try {
-      const started = await startJob(context.api, feature.key, modelId);
+      const params: Record<string, unknown> = {};
+      if (feature.input === 'attachment') {
+        params.attachment = Number(chosen);
+      } else if (feature.input === 'upload' && file) {
+        params.document = (await uploadFile(context.api, feature.key, file)).pk;
+      }
+      const started = await startJob(context.api, feature.key, modelId, params);
       const job = await waitForJob(context.api, started, () => !alive.current);
       if (!alive.current) {
         return;
@@ -108,6 +167,10 @@ function FeatureSection({
       } else if (job.result && job.result.proposal === null) {
         setNote(job.result.message ?? 'Nothing to change.');
       }
+      if (job.status === 'done') {
+        // An uploaded file is used once.
+        setFile(null);
+      }
       await reload();
     } catch (err) {
       if (alive.current) {
@@ -118,7 +181,16 @@ function FeatureSection({
         setWorking(false);
       }
     }
-  }, [context.api, feature.key, modelId, reload]);
+  }, [
+    context.api,
+    feature.key,
+    feature.input,
+    feature.view,
+    modelId,
+    chosen,
+    file,
+    reload
+  ]);
 
   const decide = useCallback(
     async (proposal: Proposal, decision: Decision | null) => {
@@ -126,14 +198,30 @@ function FeatureSection({
       setError(null);
       try {
         if (decision) {
-          await approveProposal(context.api, proposal.pk, decision);
-          notifications.show({
-            title: 'Saved',
-            message: 'The suggestion was applied to this record.',
-            color: 'green'
-          });
-          // Show the new values in the rest of the page.
-          context.reloadInstance?.();
+          const done = await approveProposal(
+            context.api,
+            proposal.pk,
+            decision
+          );
+          const session = done.applied?.import_session;
+          if (session && context.importer) {
+            // The lines are checked and imported on InvenTree's own screen.
+            context.importer.open(session, {
+              onClose: () => context.reloadInstance?.()
+            });
+          } else if (session) {
+            setNote(
+              'The import is prepared. Open "Data Import" in the admin center to check the lines and import them.'
+            );
+          } else {
+            notifications.show({
+              title: 'Saved',
+              message: 'The suggestion was applied to this record.',
+              color: 'green'
+            });
+            // Show the new values in the rest of the page.
+            context.reloadInstance?.();
+          }
         } else {
           await rejectProposal(context.api, proposal.pk);
           notifications.show({
@@ -174,12 +262,36 @@ function FeatureSection({
                 <IconSparkles size={16} />
               )
             }
-            disabled={working || !feature.can_run}
+            disabled={working || !feature.can_run || !ready}
             onClick={suggest}
           >
-            {working ? 'Thinking...' : feature.action || 'Suggest'}
+            {working
+              ? feature.input
+                ? 'Reading...'
+                : 'Thinking...'
+              : feature.action || 'Suggest'}
           </Button>
         </Group>
+        {feature.can_run && feature.input === 'attachment' && (
+          <AttachmentChoice
+            attached={attached}
+            chosen={chosen}
+            disabled={working}
+            onChoose={setChosen}
+            onRefresh={loadAttached}
+          />
+        )}
+        {feature.can_run && feature.input === 'upload' && (
+          <FileInput
+            aria-label={`File for ${feature.title.toLowerCase()}`}
+            placeholder='Choose a file'
+            accept={feature.accept}
+            clearable
+            disabled={working}
+            value={file}
+            onChange={setFile}
+          />
+        )}
         {!feature.can_run && (
           <Text size='sm' c='dimmed'>
             You can see suggestions here, but you need permission to edit this
@@ -220,6 +332,52 @@ function FeatureSection({
         ))}
       </Stack>
     </Card>
+  );
+}
+
+/** The PDFs attached to the record, to pick the one that is read. */
+function AttachmentChoice({
+  attached,
+  chosen,
+  disabled,
+  onChoose,
+  onRefresh
+}: Readonly<{
+  attached: AttachedFile[] | null;
+  chosen: string | null;
+  disabled: boolean;
+  onChoose: (value: string | null) => void;
+  onRefresh: () => void;
+}>) {
+  if (attached === null) {
+    return <Loader size='sm' />;
+  }
+  if (attached.length === 0) {
+    return (
+      <Text size='sm' c='dimmed' data-testid='ai-no-attachment'>
+        No PDF is attached to this record yet. Add the data sheet on the
+        Attachments tab, then{' '}
+        <Anchor component='button' type='button' size='sm' onClick={onRefresh}>
+          check again
+        </Anchor>
+        .
+      </Text>
+    );
+  }
+  return (
+    <Select
+      aria-label='PDF to read'
+      placeholder='Choose a PDF'
+      allowDeselect={false}
+      disabled={disabled}
+      data={attached.map((item) => ({
+        value: String(item.pk),
+        label: `${item.name} (${formatFileSize(item.size)})`
+      }))}
+      value={chosen}
+      onChange={onChoose}
+      onDropdownOpen={onRefresh}
+    />
   );
 }
 

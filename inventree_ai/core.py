@@ -135,6 +135,24 @@ class InvenTreeAI(AppMixin, SettingsMixin, UrlsMixin, UserInterfaceMixin, InvenT
             'validator': bool,
             'default': True,
         },
+        'FEATURE_PART_DATASHEET': {
+            'name': 'Feature: data sheet reader',
+            'description': 'Read parameter values from a PDF attached to a part.',
+            'validator': bool,
+            'default': True,
+        },
+        'FEATURE_PART_PHOTO': {
+            'name': 'Feature: find a part by photo',
+            'description': 'Read a label in a photo and look the part up, on the AI Search page.',
+            'validator': bool,
+            'default': True,
+        },
+        'FEATURE_BOM_IMPORT': {
+            'name': 'Feature: BOM import',
+            'description': 'Match the columns of a parts list for the import of a BOM.',
+            'validator': bool,
+            'default': True,
+        },
     }
 
     def setup_urls(self) -> list:
@@ -158,6 +176,11 @@ class InvenTreeAI(AppMixin, SettingsMixin, UrlsMixin, UserInterfaceMixin, InvenT
         model = records.model_class(target)
         if not compat.user_can(request.user, model, 'view'):
             return []
+        if any(feature.applies for feature in available):
+            # Some features only make sense for some records (a BOM import
+            # needs an assembly), so the record itself has to be looked at.
+            instance = model.objects.filter(pk=(context or {}).get('target_id') or 0).first()
+            available = [feature for feature in available if feature.suits(instance)]
         return [
             {
                 'key': 'inventree-ai-panel',
@@ -191,18 +214,24 @@ class InvenTreeAI(AppMixin, SettingsMixin, UrlsMixin, UserInterfaceMixin, InvenT
             }
         ]
 
+    # Features that live on the "AI Search" page.
+    PAGE_FEATURES = ('part_search', 'part_photo')
+
     def _search_page(self, request: Any) -> bool:
-        """Is the search page switched on, and may this user see parts?"""
+        """Is a feature of the search page switched on, and may this user use it?"""
         from . import compat, features, records
 
-        feature = features.get('part_search')
-        return bool(
-            feature
-            and feature.enabled()
-            and compat.user_can(
-                request.user, records.model_class(feature.access_model), feature.permission
-            )
-        )
+        for key in self.PAGE_FEATURES:
+            feature = features.get(key)
+            if (
+                feature
+                and feature.enabled()
+                and compat.user_can(
+                    request.user, records.model_class(feature.access_model), feature.permission
+                )
+            ):
+                return True
+        return False
 
     def get_ui_navigation_items(self, request: Any, context: dict, **kwargs: Any) -> list[dict]:
         """Add "AI Search" to InvenTree's navigation."""

@@ -26,7 +26,9 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.8", "build"]
+# pillow, pypdf and openpyxl ship with InvenTree. They are listed here so the
+# tests that need no Django can check photos, PDFs and Excel files.
+dev = ["pytest>=8", "ruff>=0.8", "build", "pillow", "pypdf", "openpyxl"]
 
 [project.urls]
 Homepage = "https://github.com/jumilandelapena/inventree-ai-assistant"

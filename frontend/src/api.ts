@@ -14,6 +14,9 @@ const POLL_FAST_ROUNDS = 6;
 const POLL_MS = 1000;
 const POLL_LIMIT_MS = 6 * 60 * 1000;
 
+/** A file can take longer to send than the five seconds of other calls. */
+const UPLOAD_TIMEOUT_MS = 2 * 60 * 1000;
+
 export type FeatureInfo = {
   key: string;
   title: string;
@@ -25,13 +28,18 @@ export type FeatureInfo = {
   can_run: boolean;
   enabled?: boolean;
   model_type?: string;
+  /** What the person gives first: nothing, a file attached to the record, or an upload. */
+  input?: '' | 'attachment' | 'upload';
+  /** File types offered in the file picker, such as ".pdf". */
+  accept?: string;
 };
 
 /** One line of a suggestion: what is there now and what is suggested. */
 export type ProposalRow = {
   key: string;
   label: string;
-  current: string;
+  /** `null` when there is no "now" to compare with (a new link, a column). */
+  current: string | null;
   proposed: string;
   editable: boolean;
   limit: number | null;
@@ -72,6 +80,49 @@ export type SearchHit = {
   in_stock: number;
 };
 
+/** A part that carries a number read from a label. */
+export type ExactHit = {
+  part_id: number;
+  name: string;
+  description: string;
+  category: string;
+  active: boolean;
+  reason: string;
+  in_stock: number;
+};
+
+/** What was read from a photo of a label. */
+export type LabelRead = {
+  shows: string;
+  part_numbers: string[];
+  manufacturer: string;
+  quantity: string;
+  notes: string;
+  confidence: string;
+};
+
+/** Values for the form of a new part, taken from a label. */
+export type NewPart = {
+  name: string;
+  description: string;
+  keywords: string;
+};
+
+/** A file that was uploaded for a feature. */
+export type Upload = {
+  pk: number;
+  kind: string;
+  name: string;
+  size: number;
+};
+
+/** A file attached to a record in InvenTree. */
+export type AttachedFile = {
+  pk: number;
+  name: string;
+  size: number;
+};
+
 export type ProposalStatus =
   | 'pending'
   | 'approved'
@@ -89,6 +140,8 @@ export type Proposal = {
   model_type: string;
   model_id: number;
   rows: ProposalRow[];
+  /** What approving did, such as the import it prepared. */
+  applied?: { import_session?: number; lines?: number } | null;
   status: ProposalStatus;
   error: string;
   created: string;
@@ -114,6 +167,13 @@ export type Job = {
     interpretation?: string;
     results?: SearchHit[];
     considered?: number;
+    read?: LabelRead;
+    exact?: ExactHit[];
+    new_part?: NewPart | null;
+    can_create?: boolean;
+    document?: { name: string; pages: number; title: string };
+    lines?: number;
+    skipped_lines?: number;
   } | null;
   error_code: string;
   error: string;
@@ -199,6 +259,49 @@ export async function startJob(
   return (
     await api.post(`${BASE}jobs/`, { feature, model_id: modelId, params })
   ).data;
+}
+
+/** Send a file for a feature that reads one. The answer holds the id a job is started with. */
+export async function uploadFile(
+  api: AxiosInstance,
+  feature: string,
+  file: File
+): Promise<Upload> {
+  const form = new FormData();
+  form.append('feature', feature);
+  form.append('file', file);
+  return (
+    await api.post(`${BASE}uploads/`, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: UPLOAD_TIMEOUT_MS
+    })
+  ).data;
+}
+
+/** Files attached to a record whose name ends in the given extension (".pdf"). */
+export async function listAttachedFiles(
+  api: AxiosInstance,
+  modelType: string,
+  modelId: number,
+  extension: string
+): Promise<AttachedFile[]> {
+  const data = (
+    await api.get('/api/attachment/', {
+      params: { model_type: modelType, model_id: modelId }
+    })
+  ).data;
+  const rows: any[] = Array.isArray(data) ? data : (data?.results ?? []);
+  const wanted = extension.toLowerCase();
+  return rows
+    .map((row) => ({
+      pk: Number(row.pk),
+      // Links to web pages have no file: they are never fetched.
+      name: String(row.filename || row.attachment || '')
+        .split('/')
+        .pop() as string,
+      size: Number(row.file_size ?? 0)
+    }))
+    .filter((row) => row.name.toLowerCase().endsWith(wanted));
 }
 
 function isFinished(job: Job): boolean {

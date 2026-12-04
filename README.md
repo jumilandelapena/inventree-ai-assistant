@@ -15,7 +15,8 @@ its own.
 
 ## What it does today
 
-Version 0.2.0 has six features, all about parts.
+Version 0.3.0 has nine features, all about parts. Three of them read a
+file: a PDF, a photo or a spreadsheet.
 
 On the **AI Assistant** panel of a part:
 
@@ -34,12 +35,28 @@ On the **AI Assistant** panel of a part:
 - **Alternatives.** Grades the parts of the same category as *drop-in*,
   *close* or *needs a check* replacements, with the reason and the stock on
   hand.
+- **Data sheet.** Reads a PDF that is attached to the part and fills in its
+  parameters. Every value comes with the page it was found on and the words
+  that state it, so you can check it in seconds. A data sheet that is about
+  another part is recognised and not used.
+- **BOM import** (on assemblies). Takes a parts list as CSV, TSV or Excel,
+  even an untidy one with title lines above the table and a total below it.
+  The assistant finds the line with the column titles and says which column
+  is the part, the quantity, the reference and the note. When you approve,
+  InvenTree's own import screen opens with the columns already matched. You
+  check the lines there and import them. The assistant writes no BOM line.
 
 On its own page, **AI Search** in the top bar:
 
 - **Search in plain words.** Type "100 nF caps in 0603" or "M3 stainless
   steel screw". The assistant lists the parts that match and says why each
   one does. Everyone who may view parts can use it.
+- **Find a part by photo.** Take a photo of the label on a bag, reel or box.
+  The assistant reads it once and looks the part up: first by the numbers on
+  the label (part name, internal part number, manufacturer part number,
+  supplier order number), then by what the label describes. If you do not
+  have the part yet, InvenTree's new-part form opens with the name,
+  description and keywords filled in from the label.
 
 | | |
 | --- | --- |
@@ -47,6 +64,16 @@ On its own page, **AI Search** in the top bar:
 | ![Parameter suggestions](docs/img/parameters.png) | ![Duplicate check](docs/img/duplicates.png) |
 
 ![Search in plain words](docs/img/search.png)
+
+| | |
+| --- | --- |
+| Data sheet, with the page of every value | A photo of a label, matched by its part number |
+| ![Data sheet reader](docs/img/datasheet.png) | ![Find a part by photo](docs/img/photo.png) |
+| BOM import: the columns of a messy file | ...and InvenTree's import screen, ready to check |
+| ![BOM import suggestion](docs/img/bom-import.png) | ![InvenTree import screen](docs/img/bom-import-rows.png) |
+
+To try the three file features without an API key, use the sample files in
+[demo/](demo/README.md).
 
 Everything a feature needs is in place and tested:
 
@@ -65,8 +92,8 @@ on its own.
 | Version | Area | Features |
 | --- | --- | --- |
 | 0.1.0 | Foundation | Part description and keywords |
-| **0.2.0** (this release) | Parts | Category, parameters, duplicates, alternatives, search in plain words |
-| 0.3.0 | Documents | Datasheet reader, photo to part, messy BOM import |
+| 0.2.0 | Parts | Category, parameters, duplicates, alternatives, search in plain words |
+| **0.3.0** (this release) | Documents | Data sheet reader, photo to part, messy BOM import |
 | 0.4.0 | Questions | Plain-English stock questions and reports |
 | 0.5.0 | Advice | Reorder advisor, build risk, stock anomalies, BOM check, storage location |
 | 0.6.0 | Orders | Quote to purchase order, email to sales order, order status, return triage |
@@ -84,23 +111,31 @@ Six rules hold for every feature.
    serializer, so the usual validation runs and InvenTree's audit log names
    the person who approved. A parameter that someone changed after the
    suggestion was made is not overwritten: the approval is refused for it.
+   Where InvenTree already has a screen for the job, the assistant hands
+   over to it: a BOM import ends on InvenTree's import screen and a part
+   found on a photo ends in InvenTree's new-part form.
 2. **Every model call is a background job.** InvenTree's web client gives up
    on a request after five seconds. The API only queues a job; InvenTree's
    worker runs it; the panel polls until it is done. A job runs exactly once.
 3. **Permissions first.** To ask for a suggestion or decide one, a user needs
    InvenTree's *change* role on that kind of record. Users with only the
    *view* role see the panel but cannot use it. Without the view role there
-   is no panel. Search changes nothing, so the *view* role is enough for it.
+   is no panel. Searching, by words or by photo, changes nothing, so the
+   *view* role is enough for it. An uploaded file can only be used by the
+   person who uploaded it.
 4. **Mock by default.** With no API key, a built-in mock answers from simple
    rules. It is free, needs no network, gives the same answer for the same
    input, and passes the same schema checks as the real model. Every test and
-   screenshot in this repository runs on it.
+   screenshot in this repository runs on it. A PDF or a photo cannot be read
+   by rules, so there the mock knows the sample files in `demo/` and says
+   plainly that it does not know any other file.
 5. **Switches.** One master switch, one switch per feature, and a monthly
    budget in US dollars. When the budget is reached, model calls stop with a
    clear message. The mock is never blocked.
 6. **Record data is treated as data.** Text read from the inventory goes to
    the model inside a marked block, with an instruction never to follow
-   anything inside it. The answer must match a strict JSON schema before the
+   anything inside it. The same holds for what a PDF, a photo or a
+   spreadsheet says. The answer must match a strict JSON schema before the
    plugin shows it. And because of rule 1, the worst a manipulated answer can
    do is produce an odd suggestion that a person then rejects.
 
@@ -141,6 +176,25 @@ there are more literal.
 The index updates itself when parts change, lives in the plugin's own table
 and needs no extra service.
 
+### Reading files
+
+A file is checked before it is stored or sent, and a file that is too large
+is refused with a clear message. Nothing is ever cut short silently.
+
+| File | Limit | What happens to it |
+| --- | --- | --- |
+| PDF data sheet | 20 MB, 100 pages, no password | Read from the part's attachments. It stays where it is. |
+| Photo | 15 MB; JPEG, PNG or WebP | Scaled to at most 2000 pixels and saved again without its metadata (such as the place it was taken). Deleted as soon as it has been read. |
+| Parts list | 5 MB, 5000 lines; CSV, TSV or .xlsx | Kept until you approve or reject the suggestion. |
+
+- The type of a file is decided from its first bytes, not from its name.
+- An attachment that is a link to a web page is never fetched.
+- An upload nobody came back for is deleted after seven days.
+- The answer of the model is checked against the file: a page the PDF does
+  not have is not shown as a page, a column that is not in the spreadsheet
+  is dropped, and a value InvenTree cannot read (an unknown unit, a choice
+  that is not listed) is left out and named.
+
 ## Install
 
 You need InvenTree **1.7 or newer** with plugins enabled.
@@ -150,7 +204,7 @@ You need InvenTree **1.7 or newer** with plugins enabled.
 2. Add this line to your `plugins.txt` and install it:
 
    ```
-   inventree-ai-assistant @ https://github.com/jumilandelapena/inventree-ai-assistant/releases/download/v0.2.0/inventree_ai_assistant-0.2.0-py3-none-any.whl
+   inventree-ai-assistant @ https://github.com/jumilandelapena/inventree-ai-assistant/releases/download/v0.3.0/inventree_ai_assistant-0.3.0-py3-none-any.whl
    ```
 
    ```bash
@@ -196,6 +250,9 @@ cost.
 | Feature: duplicates | on | Find parts that are the same item entered twice. |
 | Feature: alternatives | on | Find parts that could replace a part. |
 | Feature: AI part search | on | The page to search parts in plain words. |
+| Feature: data sheet reader | on | Read parameter values from a PDF attached to a part. |
+| Feature: find a part by photo | on | Read a label in a photo and look the part up, on the AI Search page. |
+| Feature: BOM import | on | Match the columns of a parts list for the import of a BOM. |
 
 A feature that is switched off disappears from the interface, and its
 endpoint answers "not found".
@@ -211,6 +268,13 @@ endpoint answers "not found".
   local index: at most 40 categories, or at most 25 parts with the same kind
   of facts. A search sends the typed text and its candidates. The rest of the
   inventory never leaves the server.
+- The file features send the file itself, because that is what is read:
+  - a data sheet: the whole PDF, with the part's facts and the parameters
+    that are still open;
+  - a photo: the scaled-down picture and nothing else, not even its name;
+  - a parts list: the file name and the first 25 lines (at most 30 columns,
+    60 characters per cell), which is enough to match the columns. The rest
+    of the file is not sent.
 - Each call is logged with its input, output and cached tokens, the request
   id, and the cost worked out from the price table.
 - Requests use structured output, so the answer is always valid JSON of a
@@ -264,21 +328,25 @@ inventree_ai/
   embeddings.py  the text index (pure Python)
   index.py       keeps the index in step with the parts
   facts.py       what is sent about a part
+  files.py       checks on PDFs, photos and spreadsheets (size, type, pages)
+  tables.py      reads CSV, TSV and Excel into rows
+  documents.py   uploads: who owns them, when they are deleted
   jobs.py        background jobs
   proposals.py   approve and reject, one "kind" per sort of change
-  models.py      AIJob, AIProposal, AIUsageLog, AIEmbedding
+  models.py      AIJob, AIProposal, AIUsageLog, AIEmbedding, AIDocument
   api/           REST endpoints under /plugin/inventree-ai/
   tests/         tests that run inside InvenTree
 frontend/        React panel, search page, dashboard item, settings page,
                  Playwright tests
 tests_pure/      tests with no Django
+demo/            sample files for the features that read a file
 ```
 
 ## Remove
 
 Deactivate the plugin in the Admin Center, remove its line from `plugins.txt`
 and run `pip uninstall inventree-ai-assistant`. InvenTree keeps working. The
-plugin's four tables (`inventree_ai_*`) stay in the database with their
+plugin's five tables (`inventree_ai_*`) stay in the database with their
 history. To drop them, run this *before* uninstalling, while the plugin is
 still active:
 
