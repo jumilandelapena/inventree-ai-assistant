@@ -1,0 +1,146 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Every Saturday: catches changes in InvenTree before users do.
+    - cron: "0 12 * * 6"
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python lint and unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: Lint
+        run: |
+          ruff check .
+          ruff format --check .
+      - name: Unit tests (no Django, no network, no API key)
+        run: pytest -q
+
+  frontend:
+    name: Front end lint and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install
+        working-directory: frontend
+        run: npm ci
+      - name: Lint
+        working-directory: frontend
+        run: npm run lint
+      - name: Type check and build
+        working-directory: frontend
+        run: npm run build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: static
+          path: inventree_ai/static
+          include-hidden-files: true
+
+  package:
+    name: Build the wheel
+    needs: frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v8
+        with:
+          name: static
+          path: inventree_ai/static
+      - name: Build
+        run: |
+          pip install build
+          python -m build
+      - name: The wheel must contain the built UI and the migrations
+        run: |
+          unzip -l dist/*.whl | tee wheel.txt
+          grep -q "inventree_ai/static/Panel.js" wheel.txt
+          grep -q "inventree_ai/migrations/0001_initial.py" wheel.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist
+
+  inventree:
+    name: Tests inside InvenTree (${{ matrix.inventree-tag }})
+    needs: python
+    runs-on: ubuntu-latest
+    # "stable" is the supported release and must pass. "latest" is InvenTree's
+    # development branch: it is an early warning and does not block a merge.
+    continue-on-error: ${{ matrix.inventree-tag == 'latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        inventree-tag: [stable, latest]
+    container:
+      image: inventree/inventree:${{ matrix.inventree-tag }}
+      options: --user root
+      env:
+        INVENTREE_DB_ENGINE: postgresql
+        INVENTREE_DB_NAME: inventree
+        INVENTREE_DB_HOST: db
+        INVENTREE_DB_PORT: 5432
+        INVENTREE_DB_USER: inventree
+        INVENTREE_DB_PASSWORD: inventree
+        INVENTREE_PLUGINS_ENABLED: True
+        INVENTREE_PLUGIN_TESTING: True
+        INVENTREE_PLUGIN_TESTING_SETUP: True
+        INVENTREE_SITE_URL: http://localhost:8000
+        INVENTREE_LOG_LEVEL: WARNING
+    services:
+      db:
+        image: postgres:17
+        env:
+          POSTGRES_USER: inventree
+          POSTGRES_PASSWORD: inventree
+          POSTGRES_DB: inventree
+        options: >-
+          --health-cmd "pg_isready -U inventree"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      # InvenTree's packages live under /root in the image, so HOME must point there.
+      - name: Set up InvenTree
+        run: |
+          cd /home/inventree
+          HOME=/root invoke update
+      - name: Install the plugin and the test runner
+        run: |
+          cd /home/inventree
+          HOME=/root pip3 install django-slowtests django-test-migrations
+          HOME=/root pip3 install -e "$GITHUB_WORKSPACE"
+          HOME=/root invoke migrate
+      - name: No model change may be missing a migration
+        run: |
+          cd /home/inventree/src/backend
+          HOME=/root python InvenTree/manage.py makemigrations inventree_ai --check --dry-run
+      - name: Run the tests (mock backend, no API key)
+        run: |
+          cd /home/inventree/src/backend
+          HOME=/root python InvenTree/manage.py test inventree_ai --noinput
