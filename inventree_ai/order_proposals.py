@@ -1,4 +1,4 @@
-"""The proposal kinds of the order features (17, 18 and 20).
+"""The proposal kinds of the order features (17, 18, 20 and 21).
 
 They are written apart from :mod:`inventree_ai.proposals` only to keep that
 file readable. It imports this module at its end and adds :data:`KINDS` to its
@@ -406,6 +406,140 @@ def _apply_triage(order: Any, data: Payload, request: Any, current: Payload) -> 
     return {'decided': len(data['lines'])}
 
 
+# --- purchase_order.receive: book a delivery into stock ----------------------------
+
+BATCH_LIMIT = 100
+NOT_PLACED = (
+    'Items can only be received while the order is placed. This one is not placed, '
+    'or it is complete already.'
+)
+
+
+def _clean_receive(payload: Any) -> Payload:
+    lines = payload.get('lines') if isinstance(payload, dict) else None
+    if not isinstance(lines, list) or not lines:
+        raise base._fail('Expected the lines to receive.')
+    if len(lines) > base.MAX_ORDER_LINES:
+        raise base._fail(f'At most {base.MAX_ORDER_LINES} lines.')
+    cleaned = []
+    for line in lines:
+        if not isinstance(line, dict):
+            raise base._fail('Each line must be an object.')
+        cleaned.append(
+            {
+                'line': base._positive_id(line.get('line'), 'line'),
+                'quantity': base._amount(line.get('quantity'), 'quantity'),
+                'batch': base._text(line.get('batch', ''), 'batch', BATCH_LIMIT),
+                'note': base._text(line.get('note', ''), 'note', base.NOTE_LIMIT),
+            }
+        )
+    return {'lines': cleaned}
+
+
+def _receive_key(index: int) -> str:
+    """One delivery can bring the same line in two batches, so rows go by their place."""
+    return f'item-{index}'
+
+
+def _receive_lines(line_ids: list[int]) -> dict[int, Any]:
+    from order.models import PurchaseOrderLineItem
+
+    return {
+        line.pk: line
+        for line in PurchaseOrderLineItem.objects.filter(pk__in=line_ids).select_related(
+            'part__part'
+        )
+    }
+
+
+def _rows_receive(payload: Payload, current: Payload) -> list[Row]:
+    lines = payload.get('lines') or []
+    ids = [entry['line'] for entry in lines]
+    known, places = _receive_lines(ids), orders.destinations(ids)
+    rows = []
+    for index, entry in enumerate(lines):
+        line = known.get(entry['line'])
+        if line is None or line.part is None:
+            label, now = '(this line is no longer on the order)', None
+        else:
+            label = f'{line.part.part.name} ({line.part.SKU})'
+            now = f'{n(float(line.received or 0))} of {n(float(line.quantity or 0))} received'
+        place = places.get(entry['line'])
+        pieces = [f'Goes to {place[1]}.' if place else 'No destination is set for this line.']
+        if entry['batch']:
+            pieces.append(f'Batch {entry["batch"]}.')
+        if entry['note']:
+            pieces.append(entry['note'])
+        rows.append(
+            Row(
+                key=_receive_key(index),
+                label=label,
+                current=now,
+                proposed=n(entry['quantity']),
+                editable=True,
+                limit=12,
+                note=' '.join(pieces),
+                optional=len(lines) > 1,
+            )
+        )
+    return rows
+
+
+def _revise_receive(payload: Payload, values: dict[str, str], skip: set[str]) -> Payload:
+    lines = payload.get('lines') or []
+    keys = {_receive_key(index) for index in range(len(lines))}
+    base._unknown_rows(set(values) | skip, keys)
+    kept = []
+    for index, entry in enumerate(lines):
+        key = _receive_key(index)
+        if key in skip:
+            continue
+        quantity = base._amount(values[key], 'values') if key in values else entry['quantity']
+        kept.append({**entry, 'quantity': quantity})
+    base._some_left(kept)
+    return {'lines': kept}
+
+
+def _apply_receive(order: Any, data: Payload, request: Any, current: Payload) -> Payload:
+    """Receive the items with InvenTree's own serializer, as the person who approves."""
+    from order.serializers import PurchaseOrderReceiveSerializer
+
+    if compat.order_status_name('purchase', order.status) != 'placed':
+        raise base._fail(NOT_PLACED, 'order')
+    ids = [entry['line'] for entry in data['lines']]
+    known, places = _receive_lines(ids), orders.destinations(ids)
+    items = []
+    for entry in data['lines']:
+        line = known.get(entry['line'])
+        if line is None or line.order_id != order.pk or line.part is None:
+            raise base._fail(
+                'A line of this suggestion is no longer on the order. Leave it out.', 'skip'
+            )
+        label = f'{line.part.part.name} ({line.part.SKU})'
+        place = places.get(line.pk)
+        if place is None:
+            raise ValidationError(
+                {
+                    label: [
+                        'No destination is set for this line, the order or the part. Set '
+                        'one, or leave the line out.'
+                    ]
+                }
+            )
+        item = {'line_item': line.pk, 'quantity': entry['quantity'], 'location': place[0]}
+        if entry['batch']:
+            item['batch_code'] = entry['batch']
+        if entry['note']:
+            item['note'] = entry['note']
+        items.append(item)
+    serializer = PurchaseOrderReceiveSerializer(
+        data={'items': items}, context={'request': request, 'order': order}
+    )
+    serializer.is_valid(raise_exception=True)
+    made = serializer.save()
+    return {'received': len(items), 'stock_items': [item.pk for item in made]}
+
+
 KINDS = (
     base.Kind(
         key='supplier_part.create',
@@ -435,5 +569,15 @@ KINDS = (
         rows=_rows_triage,
         revise=_revise_triage,
         apply=_apply_triage,
+    ),
+    base.Kind(
+        key='purchase_order.receive',
+        model_type='purchaseorder',
+        # InvenTree asks for the same right on its own "receive" action.
+        permission='add',
+        clean=_clean_receive,
+        rows=_rows_receive,
+        revise=_revise_receive,
+        apply=_apply_receive,
     ),
 )

@@ -50,7 +50,8 @@ type Created = { model: ModelType; pk: number; reference: string };
 /** What a person lacks when a feature is shown but cannot be started. */
 const NEEDS: Record<string, string> = {
   supplier_quote: 'You need permission to add purchase orders to start this.',
-  customer_order: 'You need permission to add sales orders to start this.'
+  customer_order: 'You need permission to add sales orders to start this.',
+  receive_items: 'You need permission to receive purchase orders to start this.'
 };
 
 /**
@@ -275,6 +276,21 @@ function FeatureSection({
               message: 'The supplier parts were added.',
               color: 'green'
             });
+          } else if (proposal.kind === 'purchase_order.receive') {
+            const lines = applied.received ?? 0;
+            const message =
+              lines === 1
+                ? '1 line was received into stock.'
+                : `${lines} lines were received into stock.`;
+            if (alive.current) {
+              // The slip was read against the order as it was before.
+              setResult(null);
+              setPasted('');
+              setNote(`${message} Read the next slip when it comes in.`);
+            }
+            notifications.show({ title: 'Received', message, color: 'green' });
+            // Show the new stock and the received quantities on the page.
+            context.reloadInstance?.();
           } else if (session && context.importer) {
             // The lines are checked and imported on InvenTree's own screen.
             context.importer.open(session, {

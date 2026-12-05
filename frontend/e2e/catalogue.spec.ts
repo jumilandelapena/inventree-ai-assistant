@@ -2,7 +2,6 @@ import { expect, test } from '@playwright/test';
 
 import {
   ADMIN,
-  READER,
   createPart,
   deleteParts,
   findCategory,
@@ -11,6 +10,7 @@ import {
   login,
   openFeature,
   partParameters,
+  READER,
   relatedParts
 } from './helpers';
 
@@ -121,7 +121,9 @@ test('duplicates: the twin is found and linked after approval', async ({
   await login(page, ADMIN);
   const section = await openFeature(page, partId, 'part_duplicates');
   await section.getByRole('button', { name: 'Check' }).click();
-  const twin = section.locator('[data-testid="ai-match"][data-verdict="duplicate"]');
+  const twin = section.locator(
+    '[data-testid="ai-match"][data-verdict="duplicate"]'
+  );
   await expect(twin).toHaveCount(1, { timeout: 60_000 });
   await expect(twin).toContainText(TWIN);
   await expect(twin).toContainText('Likely duplicate');

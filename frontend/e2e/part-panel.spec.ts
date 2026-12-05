@@ -2,12 +2,12 @@ import { type APIRequestContext, expect, test } from '@playwright/test';
 
 import {
   ADMIN,
-  READER,
   basicAuth,
   findPart,
   getPart,
   login,
-  openFeature
+  openFeature,
+  READER
 } from './helpers';
 
 /** A resistor of the demo dataset to work on. */
@@ -34,7 +34,10 @@ test.describe('Part panel: description and keywords', () => {
     await resetPart(request, partId);
   });
 
-  test('suggest, edit, approve: the part is updated', async ({ page, request }) => {
+  test('suggest, edit, approve: the part is updated', async ({
+    page,
+    request
+  }) => {
     await login(page, ADMIN);
     const section = await openFeature(page, partId, FEATURE);
     await expect(page.getByTestId('ai-backend')).toBeVisible();
@@ -54,7 +57,9 @@ test.describe('Part panel: description and keywords', () => {
     await field.fill(edited);
     await proposal.getByRole('button', { name: 'Approve and save' }).click();
 
-    await expect(page.getByText('The suggestion was applied to this record.')).toBeVisible();
+    await expect(
+      page.getByText('The suggestion was applied to this record.')
+    ).toBeVisible();
     await expect(section.getByTestId('ai-proposal')).toHaveCount(0);
     part = await getPart(request, partId);
     expect(part.description).toBe(edited);
@@ -77,9 +82,13 @@ test.describe('Part panel: description and keywords', () => {
   test('a read-only user cannot ask for a suggestion', async ({ page }) => {
     await login(page, READER);
     const section = await openFeature(page, partId, FEATURE);
-    await expect(section.getByRole('button', { name: 'Suggest' })).toBeDisabled();
     await expect(
-      page.getByTestId('ai-feature-part_duplicates').getByRole('button', { name: 'Check' })
+      section.getByRole('button', { name: 'Suggest' })
+    ).toBeDisabled();
+    await expect(
+      page
+        .getByTestId('ai-feature-part_duplicates')
+        .getByRole('button', { name: 'Check' })
     ).toBeDisabled();
   });
 });

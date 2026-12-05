@@ -116,8 +116,11 @@ def registry() -> dict[str, Feature]:
     """All features by key, in display order. Imported lazily to keep start-up light."""
     from . import (
         bom_check,
+        build_checklist,
         build_risk,
         customer_order,
+        history,
+        ops_digest,
         order_status,
         part_alternatives,
         part_bom_import,
@@ -128,6 +131,7 @@ def registry() -> dict[str, Feature]:
         part_parameters,
         part_photo,
         part_search,
+        receive_items,
         reorder_advice,
         return_triage,
         stock_anomalies,
@@ -135,6 +139,7 @@ def registry() -> dict[str, Feature]:
         stock_question,
         stock_report,
         supplier_quote,
+        template_draft,
     )
 
     found = (
@@ -151,14 +156,19 @@ def registry() -> dict[str, Feature]:
         part_photo.FEATURE,
         stock_question.FEATURE,
         stock_report.FEATURE,
+        ops_digest.FEATURE,
         reorder_advice.FEATURE,
         build_risk.FEATURE_ALL,
         stock_anomalies.FEATURE,
         build_risk.FEATURE,
+        build_checklist.FEATURE,
         supplier_quote.FEATURE,
         customer_order.FEATURE,
         *order_status.FEATURES,
+        receive_items.FEATURE,
         return_triage.FEATURE,
+        *history.FEATURES,
+        template_draft.FEATURE,
     )
     return {feature.key: feature for feature in found}
 

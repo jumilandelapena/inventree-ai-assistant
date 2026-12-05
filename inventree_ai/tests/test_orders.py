@@ -890,8 +890,11 @@ class OrderStatusTests(StatusTestCase):
         self.start('order_status_purchaseorder', self.purchase, expected_code=403)
         self.only_roles(*EVERYTHING)
         self.plugin.set_setting('FEATURE_ORDER_STATUS', False)
-        self.assertEqual(self.panel('salesorder', self.sale), [])
+        keys = [feature['key'] for feature in self.panel('salesorder', self.sale)]
+        self.assertEqual(keys, ['history_salesorder'])
         self.start('order_status_salesorder', self.sale, expected_code=404)
+        self.plugin.set_setting('FEATURE_HISTORY', False)
+        self.assertEqual(self.panel('salesorder', self.sale), [])
 
     def test_orders_as_the_rules_get_them(self):
         state = orders.order_state('purchaseorder', self.purchase)
@@ -1016,7 +1019,7 @@ class ReturnTriageTests(StatusTestCase):
         proposal = AIProposal.objects.get(pk=self.sort()['result']['proposal'])
         ReturnOrder.objects.filter(pk=self.returned.pk).update(status=30)
         keys = [feature['key'] for feature in self.panel('returnorder', self.returned)]
-        self.assertEqual(keys, ['order_status_returnorder'])
+        self.assertEqual(keys, ['order_status_returnorder', 'history_returnorder'])
         self.start('return_triage', self.returned, expected_code=400)
         answer = self.approve(proposal, expected_code=400)
         self.assertIn('This return order is closed', str(answer))

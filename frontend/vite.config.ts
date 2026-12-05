@@ -52,6 +52,7 @@ export default defineConfig({
         './src/Search.tsx',
         './src/Ask.tsx',
         './src/Advisor.tsx',
+        './src/TemplateEditor.ts',
       ],
       output: [
         // Generate two sets of output files:

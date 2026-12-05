@@ -464,6 +464,56 @@ class AdviceNotes(Out):
     )
 
 
+class StoryNotes(Out):
+    """The history of a record told from its audit log (feature 23)."""
+
+    summary: str = Field(
+        description=(
+            'The history as a short story, in the order things happened: four to '
+            'six sentences, at most 700 characters. Every number and every date in '
+            'it must be in the facts, written as it is given.'
+        )
+    )
+    notes: list[AdviceNote] = Field(
+        description=(
+            'One entry for each point that calls for a check or a question. A point '
+            'that only records what happened gets none.'
+        )
+    )
+
+
+class TemplateDraft(Out):
+    """A label or report template written from a request (feature 24)."""
+
+    can_draft: bool = Field(
+        description=(
+            'False when the request does not ask for a label or a report, or asks '
+            'for something a template may not do. Then the template is empty and '
+            'the explanation says why.'
+        )
+    )
+    template: str = Field(
+        description=(
+            'The whole template, from the "extends" line to the last "endblock". '
+            'At most 20,000 characters. No Markdown fence around it.'
+        )
+    )
+    explanation: str = Field(
+        description=(
+            'Two or three sentences for the person who asked: what the template '
+            'shows, where things are placed, and anything they asked for that was '
+            'left out, with the reason.'
+        )
+    )
+    confidence: Confidence = Field(
+        description=(
+            "'high' when every field the request names is in the list of names, "
+            "'medium' when a field was guessed from the record, 'low' when part of "
+            'the request could not be done.'
+        )
+    )
+
+
 class LocationPick(Out):
     """The stock location that fits a part best (feature 16)."""
 
@@ -666,5 +716,73 @@ class ReturnTriage(Out):
         description=(
             "'high' when the notes state the reasons plainly, 'medium' when some "
             "were worked out from the wording, 'low' when most lines are unclear."
+        )
+    )
+
+
+class SlipLine(Out):
+    """One item on a packing slip or an invoice."""
+
+    sku: str = Field(
+        description=(
+            "The supplier's order code for the item, copied exactly. Empty when the "
+            'line gives none.'
+        )
+    )
+    mpn: str = Field(
+        description="The manufacturer's part number, copied exactly. Empty when not given."
+    )
+    description: str = Field(description='What the item is called on the line.')
+    quantity: float = Field(
+        description=(
+            'How many were delivered with this document, as a number. On a slip that '
+            'lists ordered, shipped and outstanding amounts, this is the shipped one. '
+            '0 when it cannot be read.'
+        )
+    )
+    batch: str = Field(
+        description='The batch or lot code printed for the item, copied exactly. Empty when none.'
+    )
+
+
+class SlipRead(Out):
+    """What a packing slip or an invoice says was delivered (feature 21)."""
+
+    is_delivery: bool = Field(
+        description=(
+            'False when the text is not a packing slip, a delivery note or an invoice '
+            'for delivered goods.'
+        )
+    )
+    supplier_name: str = Field(
+        description='The company that sent the goods, as it names itself. Empty when not stated.'
+    )
+    order_reference: str = Field(
+        description=(
+            'The number of our purchase order that the document refers to, copied '
+            'exactly. Empty when it names none.'
+        )
+    )
+    document_number: str = Field(
+        description="The supplier's number of the slip or invoice, copied exactly. Empty when none."
+    )
+    document_date: str = Field(
+        description='The date of the document as YYYY-MM-DD. Empty when not stated.'
+    )
+    lines: list[SlipLine] = Field(
+        description=(
+            'One entry per item that was delivered, in the order of the document. No '
+            'totals, taxes or shipping costs, and no item marked as not shipped.'
+        )
+    )
+    reasoning: str = Field(
+        description=(
+            'One or two sentences on what was read, and on anything that was unclear or left out.'
+        )
+    )
+    confidence: Confidence = Field(
+        description=(
+            "'high' when the lines come from a clear table, 'medium' when some were "
+            "read from running text, 'low' when the document is hard to read."
         )
     )

@@ -242,6 +242,29 @@ export type Advice = {
   figures?: [string, string][];
 };
 
+/** A label or report template that was drafted from a request. */
+export type TemplateDraft = {
+  /** False when no draft came back, or it broke a rule and was thrown away. */
+  drafted: boolean;
+  kind: 'label' | 'report';
+  record_type: string;
+  request: string;
+  confidence: string;
+  /** Why there is no draft. */
+  message?: string;
+  /** The rules the draft broke. */
+  problems?: string[];
+  template?: string;
+  explanation?: string;
+  /** Likely mistakes that came with the draft. */
+  warnings?: string[];
+  /** The names it reads from InvenTree, such as "part.name". */
+  reads?: string[];
+  lines?: number;
+  /** True when the draft is the template that was in the editor. */
+  same?: boolean;
+};
+
 export type ProposalStatus =
   | 'pending'
   | 'approved'
@@ -272,6 +295,9 @@ export type Proposal = {
     parts?: number[];
     /** How many lines of a return order got an outcome. */
     decided?: number;
+    /** How many lines of a purchase order were received, and the stock made. */
+    received?: number;
+    stock_items?: number[];
   } | null;
   status: ProposalStatus;
   error: string;

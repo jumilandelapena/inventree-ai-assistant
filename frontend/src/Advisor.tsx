@@ -45,6 +45,7 @@ const REORDER = 'reorder_advice';
 
 /** The checks of this page, in the order they are shown. */
 const SECTIONS: { feature: string; filterLabel?: string }[] = [
+  { feature: 'ops_digest' },
   { feature: REORDER, filterLabel: 'Supplier' },
   { feature: 'build_risk_all' },
   { feature: 'stock_anomalies' }

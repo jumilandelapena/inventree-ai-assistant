@@ -8,7 +8,22 @@ import {
   test
 } from '@playwright/test';
 
-import { ADMIN, basicAuth, deleteParts, login, READER } from './helpers';
+import {
+  ADMIN,
+  basicAuth,
+  deleteParts,
+  finding,
+  findOrder,
+  list,
+  login,
+  openPanel,
+  proposal,
+  quiet,
+  READER,
+  rows,
+  run,
+  type Section
+} from './helpers';
 
 /**
  * The order features on the demo dataset, with the mock backend: a supplier's
@@ -34,10 +49,6 @@ const PENDING = 10;
 
 const demo = (name: string) =>
   fileURLToPath(new URL(`../../demo/${name}`, import.meta.url));
-
-function rows(data: any): any[] {
-  return Array.isArray(data) ? data : data.results;
-}
 
 /**
  * The plugin's own endpoints take a token, not a name and a password.
@@ -76,20 +87,6 @@ async function revokeToken(request: APIRequestContext) {
   tokenHeaders = null;
 }
 
-async function list(
-  request: APIRequestContext,
-  url: string,
-  params: Record<string, string | number | boolean>,
-  auth: Record<string, string> = headers
-): Promise<any[]> {
-  const response = await request.get(url, {
-    params: { limit: 200, ...params },
-    headers: auth
-  });
-  expect(response.ok(), `${url}: ${await response.text()}`).toBeTruthy();
-  return rows(await response.json());
-}
-
 async function findCompany(
   request: APIRequestContext,
   name: string
@@ -101,19 +98,6 @@ async function findCompany(
     `company ${name} (run demo/seed_orders.py first)`
   ).toBeTruthy();
   return company.pk;
-}
-
-async function findOrder(
-  request: APIRequestContext,
-  kind: 'po' | 'so' | 'ro',
-  reference: string
-): Promise<number> {
-  const found = await list(request, `/api/order/${kind}/`, {
-    search: reference
-  });
-  const order = found.find((item) => item.reference === reference);
-  expect(order, `demo order ${reference}`).toBeTruthy();
-  return order.pk;
 }
 
 /** Remove the draft orders an earlier run of these tests created. */
@@ -189,48 +173,11 @@ async function tidy(request: APIRequestContext) {
   await rejectPending(request, 'returnorder', returned);
 }
 
-/** Wait until no toast covers the page (they stay open under the mouse). */
-async function quiet(page: Page) {
-  await page.mouse.move(5, 5);
-  await expect(page.locator('.mantine-Notification-root')).toHaveCount(0, {
-    timeout: 15_000
-  });
-}
-
-/** Open the AI Assistant panel of a record and return one feature's section. */
-async function openPanel(page: Page, path: string, feature: string) {
-  await page.goto(`/web/${path}/inventree-ai-panel`);
-  const section = page.getByTestId(`ai-feature-${feature}`);
-  await expect(section).toBeVisible();
-  return section;
-}
-
-type Section = Awaited<ReturnType<typeof openPanel>>;
-
 /** For a picture: show a text field from its first line. */
 async function scrollToTop(field: ReturnType<Page['getByLabel']>) {
   await field.evaluate((element) => {
     element.scrollTop = 0;
   });
-}
-
-/** Start a feature and wait for its findings. */
-async function run(section: Section, button: string) {
-  await section.getByRole('button', { name: button, exact: true }).click();
-  await expect(section.getByTestId('ai-advice')).toBeVisible({
-    timeout: 60_000
-  });
-  await expect(
-    section.getByRole('button', { name: button, exact: true })
-  ).toBeEnabled({ timeout: 60_000 });
-}
-
-function finding(section: Section, title: string) {
-  return section.getByTestId('ai-finding').filter({ hasText: title }).first();
-}
-
-function proposal(section: Section, title: string) {
-  return section.getByTestId('ai-proposal').filter({ hasText: title });
 }
 
 /** The id of the order a "draft created" note links to. */

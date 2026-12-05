@@ -1,4 +1,4 @@
-"""Mock answers for the order tasks (features 17 to 20).
+"""Mock answers for the order tasks (features 17 to 21).
 
 A quote or an order that was pasted as text is read with simple rules: a
 table with one item per row, or lines such as "10 x ABC-123 Blue widget @
@@ -322,6 +322,90 @@ def order_read(facts: dict[str, Any]) -> dict[str, Any]:
         ],
         'reasoning': f'Read {len(lines)} lines with an item and a quantity. {MOCK_NOTE}',
         'confidence': 'medium',
+    }
+
+
+# --- feature 21: packing slip or invoice -------------------------------------------
+
+_SLIP_NUMBER = re.compile(
+    r'\b(?:packing\s+slip|delivery\s+note|slip|invoice|shipment)' + _LABEL + _REF, re.IGNORECASE
+)
+_BATCH = re.compile(
+    r'[\s|;,(-]*\b(?:batch|lot)\s*(?:code|no\.?|number)?\s*[:#]?\s*'
+    r'([A-Za-z0-9][A-Za-z0-9._/-]*)\)?',
+    re.IGNORECASE,
+)
+# A line that says an item did not come.
+_NOT_SHIPPED = re.compile(
+    r'\b(back\s*-?\s*order(?:ed)?|not\s+shipped|to\s+follow)\b', re.IGNORECASE
+)
+
+
+def _no_delivery(reasoning: str) -> dict[str, Any]:
+    return {
+        'is_delivery': False,
+        'supplier_name': '',
+        'order_reference': '',
+        'document_number': '',
+        'document_date': '',
+        'lines': [],
+        'reasoning': reasoning,
+        'confidence': 'low',
+    }
+
+
+def slip_lines(text: str) -> tuple[list[dict[str, Any]], int]:
+    """(the items a slip says were delivered, how many lines say an item did not come)."""
+    found, held = [], 0
+    for line in str(text or '').splitlines():
+        if _NOT_SHIPPED.search(line):
+            held += 1 if read_lines(_NOT_SHIPPED.sub('', line)) else 0
+            continue
+        batch = _BATCH.search(line)
+        rows = read_lines(_BATCH.sub('', line) if batch else line)
+        if rows:
+            row = rows[0]
+            found.append(
+                {
+                    'sku': row['sku'],
+                    'mpn': row['mpn'],
+                    'description': row['description'],
+                    'quantity': row['quantity'],
+                    'batch': batch.group(1) if batch else '',
+                }
+            )
+    return found, held
+
+
+def slip_read(facts: dict[str, Any]) -> dict[str, Any]:
+    """What a packing slip says was delivered: from pasted text by simple rules."""
+    if facts.get('_files'):
+        known = fixtures.SLIPS.get(_digest(facts))
+        if known is None:
+            return _no_delivery(UNKNOWN_FILE)
+        return {**known, 'reasoning': f'{known["reasoning"]} {MOCK_NOTE}'}
+    text = _pasted(facts)
+    lines, held = slip_lines(text)
+    if not lines:
+        return _no_delivery(
+            'No line with an item and a quantity was found. The mock backend reads '
+            f'simple tables and lines such as "10 x ABC-123 Blue widget". {MOCK_NOTE}'
+        )
+    order = facts.get('order') or {}
+    coded = sum(1 for line in lines if line['sku'])
+    left = f' Left out, because the slip marks them as not shipped: {held}.' if held else ''
+    return {
+        'is_delivery': True,
+        'supplier_name': _sender(text, str(order.get('supplier') or '')),
+        'order_reference': _first(_ORDER_NUMBER, text),
+        'document_number': _first(_SLIP_NUMBER, text),
+        'document_date': _first(_DATED, text) or next(iter(_ANY_DATE.findall(text)), ''),
+        'lines': lines,
+        'reasoning': (
+            f'Read {len(lines)} lines with an item and a quantity, {coded} of them '
+            f'with a code.{left} {MOCK_NOTE}'
+        ),
+        'confidence': 'high' if coded == len(lines) else 'medium',
     }
 
 
