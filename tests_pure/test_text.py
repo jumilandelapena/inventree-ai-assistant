@@ -24,3 +24,11 @@ def test_keywords_that_do_not_fit_are_dropped():
     joined = text.join_keywords(['a' * 100, 'b' * 100, 'c' * 100], 250)
     assert len(joined) <= 250
     assert joined.count(',') == 1
+
+
+def test_money_keeps_small_prices_readable():
+    assert text.money(0.0042) == '0.0042'
+    assert text.money(0.98, 'USD') == '0.98 USD'
+    assert text.money(245, 'EUR') == '245.00 EUR'
+    assert text.money(0.011) == '0.011'
+    assert text.money(1234.5) == '1234.50'

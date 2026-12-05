@@ -2,47 +2,25 @@
 
 from __future__ import annotations
 
-import os
 from typing import Any
 
 from rest_framework.exceptions import ValidationError
 
-from .. import facts, files, text
+from .. import facts, text
 from ..llm import gateway
-from . import INPUT_ATTACHMENT, Feature, FeatureError, part_parameters
+from . import INPUT_ATTACHMENT, Feature, FeatureError, part_parameters, reading
 
 QUOTE_LIMIT = 200
 
 
-def _attachment(part: Any, attachment_id: Any) -> Any:
-    """A file attached to this part, or ``None``. Links to web pages do not count."""
-    from common.models import Attachment
-
-    if isinstance(attachment_id, bool) or not isinstance(attachment_id, int):
-        return None
-    row = Attachment.objects.filter(
-        pk=attachment_id, model_type=part._meta.model_name, model_id=part.pk
-    ).first()
-    return row if row is not None and row.attachment else None
-
-
 def clean_params(params: dict[str, Any], user: Any, instance: Any) -> dict[str, Any]:
     """The attachment must be a PDF on this very part, and not too large."""
-    row = _attachment(instance, params.get('attachment'))
+    row = reading.attached_file(instance, params.get('attachment'))
     if row is None:
         raise ValidationError({'attachment': 'Choose a PDF that is attached to this part.'})
-    if files.extension(row.attachment.name) != 'pdf':
-        raise ValidationError({'attachment': 'This attachment is not a PDF.'})
-    size = int(row.file_size or 0)
-    if size > files.MAX_PDF_BYTES:
-        raise ValidationError(
-            {
-                'attachment': (
-                    f'This PDF is {files.megabytes(size)}. The limit is '
-                    f'{files.megabytes(files.MAX_PDF_BYTES)}.'
-                )
-            }
-        )
+    problem = reading.pdf_problem(row)
+    if problem:
+        raise ValidationError({'attachment': problem})
     return {'attachment': row.pk}
 
 
@@ -58,14 +36,10 @@ def _evidence(page: int, pages: int, quote: str) -> str:
 def run(ctx: Any) -> dict[str, Any]:
     """Send the PDF with the open templates and store the values found as a proposal."""
     part = ctx.instance
-    row = _attachment(part, ctx.params.get('attachment'))
+    row = reading.attached_file(part, ctx.params.get('attachment'))
     if row is None:
         raise FeatureError('gone', 'The attachment is no longer there.')
-    name = os.path.basename(row.attachment.name)
-    with row.attachment.open('rb') as handle:
-        # One byte more than allowed is enough to notice a file that is too large.
-        data = handle.read(files.MAX_PDF_BYTES + 1)
-    pages = files.check_pdf(data)
+    name, data, pages = reading.read_pdf(row)
 
     templates = {template.pk: template for template in part_parameters.open_templates(part, True)}
     if not templates:

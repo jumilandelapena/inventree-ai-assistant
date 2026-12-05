@@ -15,11 +15,13 @@ its own.
 
 ## What it does today
 
-Version 0.5.0 has sixteen features. Eleven are about parts, and three of
+Version 0.6.0 has twenty features. Eleven are about parts, and three of
 those read a file: a PDF, a photo or a spreadsheet. Two answer questions
 about the whole inventory in plain words. Three look at the whole inventory
 and give advice: what to order, which build orders are held up, and where
-the stock does not add up.
+the stock does not add up. Four are about orders: they read a supplier's
+quote or a customer's message, say where an order stands, and sort what
+came back.
 
 On the **AI Assistant** panel of a part:
 
@@ -145,6 +147,43 @@ The InvenTree demo dataset has almost no recent stock movements. To see
 this page with something to say, book a little history first (on a demo
 database only, see [demo/](demo/README.md)).
 
+On the **AI Assistant** panel of a company and of an order:
+
+- **Quote to purchase order.** On a supplier's page, paste the text of a
+  quote, or pick a PDF that is attached to the supplier. You get every
+  line with what it was matched to and how, and a suggested purchase
+  order with the quoted prices. A line for something the supplier does
+  not sell you yet is suggested as a new supplier part first: approve
+  those, read the quote again, and the order is complete. Approving
+  creates a *draft* order. Nothing is placed.
+- **Message to sales order.** On a customer's page, paste the email or
+  the order as the customer wrote it. Lines that name a part you sell, by
+  its exact name or part number, go on a suggested sales order, next to
+  the stock you have. Anything else is left out and named, with the
+  closest part as a hint.
+- **Where it stands.** On a purchase order, a sales order or a return
+  order: what is done, what is late and what is short, in one paragraph
+  and point by point.
+- **Sort the returns.** On an open return order: reads the notes of each
+  returned item and suggests what to do with it: repair, replace, refund,
+  reject or send back. You approve line by line.
+
+The model reads the document. Which record a line means is decided by the
+plugin, with exact rules (see
+[Orders](#orders-the-model-reads-the-plugin-decides)).
+
+| | |
+| --- | --- |
+| A quote, read line by line | The suggested order, with the quoted prices |
+| ![A quote read on the page of a supplier](docs/img/quote.png) | ![A suggested purchase order from a quote](docs/img/quote-order.png) |
+| A customer's message as a suggested sales order | Where a purchase order stands |
+| ![A customer's message read](docs/img/customer-order.png) | ![Where a purchase order stands](docs/img/order-status.png) |
+| Outcomes for returned items | A sales order that is short of stock |
+| ![Outcomes for returned items](docs/img/return-triage.png) | ![Where a sales order stands](docs/img/order-status-sales.png) |
+
+To try these without an API key, use the sample quote and message in
+[demo/](demo/README.md).
+
 Everything a feature needs is in place and tested:
 
 - background jobs, so a slow model call never blocks the page
@@ -165,8 +204,8 @@ on its own.
 | 0.2.0 | Parts | Category, parameters, duplicates, alternatives, search in plain words |
 | 0.3.0 | Documents | Data sheet reader, photo to part, messy BOM import |
 | 0.4.0 | Questions | Plain-English stock questions and reports |
-| **0.5.0** (this release) | Advice | Reorder advisor, build risk, stock anomalies, BOM check, storage location |
-| 0.6.0 | Orders | Quote to purchase order, email to sales order, order status, return triage |
+| 0.5.0 | Advice | Reorder advisor, build risk, stock anomalies, BOM check, storage location |
+| **0.6.0** (this release) | Orders | Quote to purchase order, message to sales order, order status, return triage |
 | 0.7.0 | Operations | Packing slip receiving, weekly digest, history summary, template drafts, build checklist |
 | 0.8.0 | Agent | Chat assistant with read tools and propose-only write tools |
 | 1.0.0 | Showcase | Docs, demo video, prompt-injection test suite |
@@ -341,6 +380,48 @@ own [stock forecasting plugin](https://github.com/inventree/inventree-stock-fore
 is the tool. This feature answers a narrower question: what belongs on
 the next order.
 
+### Orders: the model reads, the plugin decides
+
+A quote or an order has to end up on the right records. A model that
+guesses which part "the 100R resistor" is will be wrong some of the time,
+and nobody would notice. So the work is split here too.
+
+**The model reads the document** and returns its lines as the document
+states them: order code, maker's number, description, quantity, unit
+price. It never sees your catalogue and never names a record.
+
+**The plugin finds the record, with exact rules**, in this order:
+
+- *A line of a quote:* the order code of a supplier part of this supplier,
+  then its manufacturer part number. Such a line goes on the order. Any
+  other line is looked up in the catalogue by manufacturer part number,
+  internal part number and exact name. Found or not, it is suggested as a
+  new supplier part first, and never put on an order unseen.
+- *A line of a customer's message:* internal part number, manufacturer
+  part number, then the exact name, among the parts you sell.
+
+Case and punctuation are ignored, and nothing else is. When two parts
+match equally, the line is left out and both are named. A name that is
+only close never goes on an order: for a customer's message the closest
+part is shown as a hint, and that is all.
+
+**What was read is checked against the text.** For pasted text, every
+quantity, price and code of a line must be in the text. A line with one
+that is not there is still shown, marked "Check", with what to look at. A
+PDF cannot be searched this way, and the result says so.
+
+**Where an order stands is worked out, not written.** Late, due soon,
+short of stock, waiting for a shipment: each is a rule on the dates and
+quantities of the order. The model turns those points into a paragraph,
+under the same number check as the advice. An order that is closed needs
+no model call at all.
+
+**Sorting returns is the one judgement call.** The model reads the notes
+of each line and picks a reason and an outcome from fixed lists. A line
+whose notes say nothing gets no suggestion. A line that got an outcome in
+the meantime stops the approval, so a decision a person made is never
+overwritten.
+
 ### Reading files
 
 A file is checked before it is stored or sent, and a file that is too large
@@ -349,12 +430,16 @@ is refused with a clear message. Nothing is ever cut short silently.
 | File | Limit | What happens to it |
 | --- | --- | --- |
 | PDF data sheet | 20 MB, 100 pages, no password | Read from the part's attachments. It stays where it is. |
+| PDF quote or order | 20 MB, 100 pages, no password | Read from the attachments of the supplier or customer. It stays where it is. |
+| Pasted text | 20,000 characters | Kept with the job that read it, in the plugin's own table. |
 | Photo | 15 MB; JPEG, PNG or WebP | Scaled to at most 2000 pixels and saved again without its metadata (such as the place it was taken). Deleted as soon as it has been read. |
 | Parts list | 5 MB, 5000 lines; CSV, TSV or .xlsx | Kept until you approve or reject the suggestion. |
 
 - The type of a file is decided from its first bytes, not from its name.
 - An attachment that is a link to a web page is never fetched.
 - An upload nobody came back for is deleted after seven days.
+- Of a quote or a message, the first 50 lines are looked at. When there
+  are more, the result says so.
 - The answer of the model is checked against the file: a page the PDF does
   not have is not shown as a page, a column that is not in the spreadsheet
   is dropped, and a value InvenTree cannot read (an unknown unit, a choice
@@ -369,7 +454,7 @@ You need InvenTree **1.7 or newer** with plugins enabled.
 2. Add this line to your `plugins.txt` and install it:
 
    ```
-   inventree-ai-assistant @ https://github.com/jumilandelapena/inventree-ai-assistant/releases/download/v0.5.0/inventree_ai_assistant-0.5.0-py3-none-any.whl
+   inventree-ai-assistant @ https://github.com/jumilandelapena/inventree-ai-assistant/releases/download/v0.6.0/inventree_ai_assistant-0.6.0-py3-none-any.whl
    ```
 
    ```bash
@@ -385,7 +470,8 @@ You need InvenTree **1.7 or newer** with plugins enabled.
    ```
 
 5. Open any part. The **AI Assistant** panel is in the list on the left, and
-   **AI Search**, **AI Ask** and **AI Advisor** are in the top bar.
+   **AI Search**, **AI Ask** and **AI Advisor** are in the top bar. The same
+   panel is on assemblies, build orders, suppliers, customers and orders.
 
 It now runs on the mock backend. For real answers, add a Claude API key in the
 plugin's settings, or set the `ANTHROPIC_API_KEY` environment variable for the
@@ -425,6 +511,10 @@ cost.
 | Feature: stock that does not add up | on | Counts and removals that do not fit the history of their part, on the AI Advisor page. |
 | Feature: BOM check | on | Look for mistakes in the bill of materials of an assembly. |
 | Feature: storage location | on | Suggest where new stock of a part should be put by default. |
+| Feature: quote to purchase order | on | Read a quote on the page of a supplier and suggest a draft purchase order. |
+| Feature: message to sales order | on | Read an order a customer sent, on the page of the customer, and suggest a draft sales order. |
+| Feature: where an order stands | on | Explain where a purchase order, a sales order or a return order stands. |
+| Feature: sort the returns | on | Suggest what to do with each item on a return order. |
 | Advice: days of use to look at | 90 | The reorder advice works out the use per day over this many days. |
 | Advice: default delivery time | 14 | In days. Used for a supplier with fewer than two completed purchase orders to learn the delivery time from. |
 | Advice: reserve | 7 | Days of use kept as a reserve when a part has no minimum stock, or a smaller one. |
@@ -463,6 +553,14 @@ endpoint answers "not found".
   the name of the supplier. With nothing to report, nothing is sent. The
   storage location sends the part's facts and at most 30 locations, each
   with its path, description, type and how much it holds.
+- Reading a quote or a customer's message sends that document, because
+  that is what is read: the pasted text or the attached PDF, and the name
+  of the supplier or customer. Nothing of your catalogue, stock or prices
+  goes with it. The lines are matched on your server.
+- Where an order stands sends at most 12 points about that one order: its
+  dates, quantities and the names of its parts. Sorting returns sends the
+  description of the return order and, for each line without an outcome,
+  the name of the part, its serial number and the notes of the line.
 - Each call is logged with its input, output and cached tokens, the request
   id, and the cost worked out from the price table.
 - Requests use structured output, so the answer is always valid JSON of a
@@ -511,6 +609,13 @@ changes stock levels), and run it again when the tests are run weeks later:
 docker compose exec -T inventree-server sh -c "cd src/backend/InvenTree && python manage.py shell" < demo/seed_history.py
 ```
 
+The browser tests of the order features read sample quotes from a made-up
+supplier. Add that supplier once (on a demo database only):
+
+```bash
+docker compose exec -T inventree-server sh -c "cd src/backend/InvenTree && python manage.py shell" < demo/seed_orders.py
+```
+
 No test needs an API key or the network. CI runs all of the above except the
 browser tests, on InvenTree `stable` (must pass) and `latest` (early warning).
 
@@ -529,19 +634,24 @@ inventree_ai/
   forecast.py    the sums of the advice: reorder, build risk, anomalies (pure Python)
   bomrules.py    the checks on a bill of materials (pure Python)
   advice.py      reads stock, orders and the stock history for those sums
+  matching.py    which record a line of a quote or message means (pure Python)
+  orderstate.py  where an order stands: late, short, waiting (pure Python)
+  orders.py      reads suppliers, customers and orders for those rules
   files.py       checks on PDFs, photos and spreadsheets (size, type, pages)
   tables.py      reads CSV, TSV and Excel into rows
   documents.py   uploads: who owns them, when they are deleted
   jobs.py        background jobs
   proposals.py   approve and reject, one "kind" per sort of change
+  order_proposals.py  the kinds that come from reading orders
   models.py      AIJob, AIProposal, AIUsageLog, AIEmbedding, AIDocument
   api/           REST endpoints under /plugin/inventree-ai/
   tests/         tests that run inside InvenTree
 frontend/        React panel, search page, ask page with its charts,
                  advisor page, dashboard item, settings page, Playwright tests
 tests_pure/      tests with no Django
-demo/            sample files for the features that read a file, and a
-                 script that gives the demo dataset some stock history
+demo/            sample files for the features that read a file, and
+                 scripts that give the demo dataset some stock history and
+                 the supplier of the sample quotes
 ```
 
 ## Remove

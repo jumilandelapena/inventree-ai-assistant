@@ -1,8 +1,12 @@
-"""Build the demo files: one data sheet (PDF) and two label photos (JPEG).
+"""Build the demo files: a data sheet and a quote (PDF) and two label photos (JPEG).
 
 Run it inside the InvenTree image, which has WeasyPrint and Pillow:
 
     python demo/src/build.py
+
+Name files to build only those, and leave the others as they are:
+
+    python demo/src/build.py quote-northfield.pdf
 
 The mock backend recognises the demo files by their SHA-256, so after a
 rebuild the hashes in ``inventree_ai/llm/fixtures.py`` must be updated. The
@@ -12,6 +16,7 @@ unit tests fail until they are.
 from __future__ import annotations
 
 import hashlib
+import sys
 import zlib
 from pathlib import Path
 
@@ -19,6 +24,12 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE.parent
+
+# PDF -> the page it is printed from.
+PDFS = {
+    'datasheet-capacitor.pdf': 'datasheet-capacitor.html',
+    'quote-northfield.pdf': 'quote-northfield.html',
+}
 
 LABELS = {
     'label-capacitor.jpg': {
@@ -94,14 +105,16 @@ def label(spec: dict) -> Image.Image:
     return desk.filter(ImageFilter.GaussianBlur(0.6))
 
 
-def main() -> None:
-    """Build every demo file and print its hash."""
+def main(only: list[str]) -> None:
+    """Build the demo files (all, or the ones named) and print every hash."""
     from weasyprint import HTML
 
-    pdf = OUT / 'datasheet-capacitor.pdf'
-    HTML(filename=str(HERE / 'datasheet-capacitor.html')).write_pdf(str(pdf))
+    for name, page in PDFS.items():
+        if not only or name in only:
+            HTML(filename=str(HERE / page)).write_pdf(str(OUT / name))
     for name, spec in LABELS.items():
-        label(spec).save(OUT / name, 'JPEG', quality=88)
+        if not only or name in only:
+            label(spec).save(OUT / name, 'JPEG', quality=88)
     for path in sorted(OUT.iterdir()):
         if path.is_file():
             digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -109,4 +122,4 @@ def main() -> None:
 
 
 if __name__ == '__main__':
-    main()
+    main(sys.argv[1:])

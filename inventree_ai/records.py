@@ -13,8 +13,10 @@ MODEL_TYPES: dict[str, tuple[str, str]] = {
     'stockitem': ('stock', 'StockItem'),
     'purchaseorder': ('order', 'PurchaseOrder'),
     'salesorder': ('order', 'SalesOrder'),
+    'returnorder': ('order', 'ReturnOrder'),
     'build': ('build', 'Build'),
     'company': ('company', 'Company'),
+    'supplierpart': ('company', 'SupplierPart'),
 }
 
 

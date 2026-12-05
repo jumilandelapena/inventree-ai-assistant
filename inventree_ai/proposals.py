@@ -13,8 +13,10 @@ how to write it.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
+from datetime import date
 from typing import Any
 
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -25,6 +27,7 @@ from rest_framework.serializers import as_serializer_error
 
 from . import compat, records
 from .models import AIJob, AIProposal
+from .text import money
 
 Status = AIProposal.Status
 
@@ -578,6 +581,63 @@ def _amount(value: Any, name: str) -> float:
     return int(number) if number == int(number) else round(number, 5)
 
 
+def _price(value: Any, name: str) -> float:
+    """The price of one unit: a number above zero."""
+    try:
+        number = float(str(value).strip().replace(',', '.'))
+    except (TypeError, ValueError):
+        raise _fail('Must be a price above zero.', name) from None
+    if not 0 < number < 1e12:
+        raise _fail('Must be a price above zero.', name)
+    return round(number, 6)
+
+
+def _day(value: Any, name: str) -> str:
+    """A date written as YYYY-MM-DD."""
+    try:
+        return date.fromisoformat(str(value).strip()).isoformat()
+    except ValueError:
+        raise _fail('Must be a date written as YYYY-MM-DD.', name) from None
+
+
+_CURRENCY = re.compile('^[A-Z]{3}$')
+REFERENCE_LIMIT = 64
+DESCRIPTION_LIMIT = 250
+
+
+def _order_head(payload: Payload) -> Payload:
+    """What an order carries besides its lines. Only what was given is kept.
+
+    ``reference`` is the other side's number for the order: the supplier's
+    quote number, or the customer's purchase order number.
+    """
+    head: Payload = {}
+    if payload.get('currency'):
+        currency = _text(payload['currency'], 'currency', 3).upper()
+        if not _CURRENCY.match(currency):
+            raise _fail('Must be a currency code of three letters.', 'currency')
+        head['currency'] = currency
+    for name, limit in (('reference', REFERENCE_LIMIT), ('description', DESCRIPTION_LIMIT)):
+        if payload.get(name):
+            head[name] = _text(payload[name], name, limit)
+    if payload.get('target_date'):
+        head['target_date'] = _day(payload['target_date'], 'target_date')
+    return head
+
+
+def _line_note(line: Payload, currency: str) -> str:
+    """The note of an order line as a person reads it: the price first."""
+    price = f'Unit price {money(line["price"], currency)}.' if line.get('price') else ''
+    return ' '.join(piece for piece in (price, line.get('note', '')) if piece)
+
+
+def _created_by(order: Any, user: Any) -> None:
+    """Name the approving person as the creator, where InvenTree left it open."""
+    if getattr(order, 'created_by_id', True) is None:
+        order.created_by = user
+        order.save()
+
+
 def _clean_purchase_order(payload: Any) -> Payload:
     lines = payload.get('lines') if isinstance(payload, dict) else None
     if not isinstance(lines, list) or not lines:
@@ -593,14 +653,16 @@ def _clean_purchase_order(payload: Any) -> Payload:
         if supplier_part in seen:
             raise _fail('The same supplier part is on two lines.')
         seen.add(supplier_part)
-        cleaned.append(
-            {
-                'supplier_part': supplier_part,
-                'quantity': _amount(line.get('quantity'), 'quantity'),
-                'note': _text(line.get('note', ''), 'note', NOTE_LIMIT),
-            }
-        )
-    return {'lines': cleaned}
+        entry = {
+            'supplier_part': supplier_part,
+            'quantity': _amount(line.get('quantity'), 'quantity'),
+            'note': _text(line.get('note', ''), 'note', NOTE_LIMIT),
+        }
+        if line.get('price'):
+            # A line from a quote carries the quoted price.
+            entry['price'] = _price(line['price'], 'price')
+        cleaned.append(entry)
+    return {**_order_head(payload), 'lines': cleaned}
 
 
 def _order_key(line: Payload) -> str:
@@ -637,7 +699,7 @@ def _rows_purchase_order(payload: Payload, current: Payload) -> list[Row]:
                 proposed=n(line['quantity']),
                 editable=True,
                 limit=12,
-                note=line.get('note', ''),
+                note=_line_note(line, payload.get('currency', '')),
                 optional=len(lines) > 1,
             )
         )
@@ -655,7 +717,7 @@ def _revise_purchase_order(payload: Payload, values: dict[str, str], skip: set[s
         quantity = _amount(values[key], 'values') if key in values else line['quantity']
         kept.append({**line, 'quantity': quantity})
     _some_left(kept)
-    return {'lines': kept}
+    return {**payload, 'lines': kept}
 
 
 def _apply_purchase_order(supplier: Any, data: Payload, request: Any, current: Payload) -> Payload:
@@ -676,19 +738,22 @@ def _apply_purchase_order(supplier: Any, data: Payload, request: Any, current: P
             'skip',
         )
     context = {'request': request}
-    order = PurchaseOrderSerializer(
-        data={'supplier': supplier.pk, 'description': ORDER_DESCRIPTION}, context=context
-    )
+    head = {'supplier': supplier.pk, 'description': data.get('description') or ORDER_DESCRIPTION}
+    if data.get('reference'):
+        head['supplier_reference'] = data['reference']
+    if data.get('currency'):
+        head['order_currency'] = data['currency']
+    order = PurchaseOrderSerializer(data=head, context=context)
     order.is_valid(raise_exception=True)
     made = order.save()
-    if getattr(made, 'created_by_id', True) is None:
-        made.created_by = request.user
-        made.save()
+    _created_by(made, request.user)
     for line in data['lines']:
-        row = PurchaseOrderLineItemSerializer(
-            data={'order': made.pk, 'part': line['supplier_part'], 'quantity': line['quantity']},
-            context=context,
-        )
+        values = {'order': made.pk, 'part': line['supplier_part'], 'quantity': line['quantity']}
+        if line.get('price'):
+            values['purchase_price'] = line['price']
+            if data.get('currency'):
+                values['purchase_price_currency'] = data['currency']
+        row = PurchaseOrderLineItemSerializer(data=values, context=context)
         row.is_valid(raise_exception=True)
         row.save()
     return {'purchase_order': made.pk, 'reference': made.reference}
@@ -908,3 +973,10 @@ def reject(proposal_id: Any, request: Any) -> AIProposal:
     if kind.release is not None:
         kind.release(proposal.payload or {})
     return proposal
+
+
+# The kinds of the order features are written in a module of their own, which
+# builds on the helpers above. It is imported here, at the end, for that reason.
+from . import order_proposals  # noqa: E402
+
+KINDS.update({kind.key: kind for kind in order_proposals.KINDS})

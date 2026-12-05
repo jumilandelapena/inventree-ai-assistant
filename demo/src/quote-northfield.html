@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Quotation NQ-48213 - Northfield Components</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm 20mm 16mm;
+          @bottom-left { content: "Northfield Components - Quotation NQ-48213"; font: 8pt sans-serif; color: #666; }
+          @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 8pt sans-serif; color: #666; } }
+  body { font: 10pt/1.45 "DejaVu Sans", Arial, sans-serif; color: #1c1c1c; }
+  h1 { font-size: 17pt; margin: 0 0 1mm; color: #1d4e3a; }
+  .brand { font-size: 9pt; letter-spacing: 0.6mm; text-transform: uppercase; color: #1d4e3a; }
+  .sub { color: #555; margin-bottom: 6mm; }
+  table { border-collapse: collapse; width: 100%; margin: 2mm 0 3mm; }
+  th, td { border: 0.2mm solid #b9c6bf; padding: 1.6mm 2.2mm; text-align: left; vertical-align: top; }
+  th { background: #e8f1ec; font-weight: 600; }
+  td.n, th.n { text-align: right; white-space: nowrap; }
+  .meta td { border: none; padding: 0.6mm 6mm 0.6mm 0; }
+  .meta td:first-child { color: #555; }
+  .totals { width: 46%; margin-left: 54%; }
+  .note { font-size: 8.5pt; color: #555; margin-top: 6mm; }
+  .cols { display: flex; gap: 14mm; margin-bottom: 4mm; }
+  .cols > div { flex: 1; }
+</style>
+</head>
+<body>
+
+<div class="brand">Northfield Components</div>
+<h1>Quotation NQ-48213</h1>
+<div class="sub">Electronic components distributor &middot; 14 Tannery Lane, Northfield &middot; sales@northfield-components.example</div>
+
+<div class="cols">
+  <div>
+    <table class="meta">
+      <tr><td>Quotation number</td><td><strong>NQ-48213</strong></td></tr>
+      <tr><td>Date</td><td>2026-11-24</td></tr>
+      <tr><td>Valid until</td><td>2026-12-24</td></tr>
+      <tr><td>Currency</td><td>USD</td></tr>
+    </table>
+  </div>
+  <div>
+    <table class="meta">
+      <tr><td>Your request</td><td>RFQ of 2026-11-20</td></tr>
+      <tr><td>Contact</td><td>Mara Lindqvist</td></tr>
+      <tr><td>Delivery</td><td>10 working days after order</td></tr>
+      <tr><td>Payment</td><td>30 days net</td></tr>
+    </table>
+  </div>
+</div>
+
+<p>Thank you for your request. We are pleased to quote as follows.</p>
+
+<table>
+  <tr>
+    <th style="width:6%">Pos</th>
+    <th style="width:19%">Order code</th>
+    <th style="width:17%">Manufacturer part no.</th>
+    <th>Description</th>
+    <th class="n" style="width:9%">Qty</th>
+    <th class="n" style="width:12%">Unit price</th>
+    <th class="n" style="width:11%">Total</th>
+  </tr>
+  <tr><td>1</td><td>NFC-R100-0402</td><td></td><td>Thick film resistor 100R, 0402, 1 %</td><td class="n">5000</td><td class="n">0.0042</td><td class="n">21.00</td></tr>
+  <tr><td>2</td><td>NFC-R220-0402</td><td></td><td>Thick film resistor 220R, 0402, 1 %</td><td class="n">5000</td><td class="n">0.0042</td><td class="n">21.00</td></tr>
+  <tr><td>3</td><td>NFC-C100P-0402</td><td></td><td>Ceramic capacitor 100 pF, 0402, C0G</td><td class="n">2000</td><td class="n">0.0110</td><td class="n">22.00</td></tr>
+  <tr><td>4</td><td>NFC-CAN-2561</td><td>MCP2561SN</td><td>High-speed CAN transceiver, SOIC-8</td><td class="n">250</td><td class="n">0.9800</td><td class="n">245.00</td></tr>
+  <tr><td>5</td><td>NFC-TVS-5V0</td><td>OTV-5V0-600B</td><td>TVS diode 5 V, 600 W, SMB</td><td class="n">500</td><td class="n">0.1450</td><td class="n">72.50</td></tr>
+</table>
+
+<table class="totals">
+  <tr><td>Subtotal</td><td class="n">381.50</td></tr>
+  <tr><td>Shipping</td><td class="n">18.00</td></tr>
+  <tr><th>Total USD</th><th class="n">399.50</th></tr>
+</table>
+
+<p class="note">Prices are per piece, excluding tax. Reels are not split: quantities are rounded to full
+reels where a reel is stated. This is a sample document for the InvenTree AI Assistant. The company,
+the people and the prices in it are made up.</p>
+
+</body>
+</html>

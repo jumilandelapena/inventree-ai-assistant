@@ -131,6 +131,7 @@ def mocks() -> dict[str, Callable[[dict[str, Any]], dict[str, Any]]]:
     from . import mock_advice as advice
     from . import mock_catalogue as catalogue
     from . import mock_documents as documents
+    from . import mock_orders as orders
     from . import mock_questions as questions
 
     return {
@@ -150,6 +151,10 @@ def mocks() -> dict[str, Callable[[dict[str, Any]], dict[str, Any]]]:
         'anomaly_notes': advice.anomaly_notes,
         'bom_notes': advice.bom_notes,
         'location_pick': advice.location_pick,
+        'quote_read': orders.quote_read,
+        'order_read': orders.order_read,
+        'order_status_notes': orders.order_status_notes,
+        'return_triage': orders.return_triage,
     }
 
 

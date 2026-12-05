@@ -27,7 +27,8 @@ def test_the_fixture_table_knows_the_demo_files(name):
 
 def test_every_fixture_belongs_to_a_demo_file():
     known = set(fixtures.DEMO_FILES.values())
-    assert set(fixtures.DATASHEETS) | set(fixtures.LABELS) == known
+    tables = (fixtures.DATASHEETS, fixtures.LABELS, fixtures.QUOTES, fixtures.ORDERS)
+    assert {digest for table in tables for digest in table} == known
 
 
 # --- telling file types apart ------------------------------------------------------

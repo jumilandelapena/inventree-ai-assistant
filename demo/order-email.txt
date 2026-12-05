@@ -1,0 +1,16 @@
+From: Dana Whitfield <dana.whitfield@customer-a.example>
+Subject: Order for January, our PO 4500018823
+
+Hello,
+
+please take the following order for Customer A. Our purchase order number is 4500018823.
+
+- 12 x Red Chair
+- 4 x Blue Round Table
+- 20 pcs Test Board 2 (TB2)
+- 2 x standing desk frame
+
+We need the goods by 2027-01-15.
+
+Thank you,
+Dana
