@@ -2,7 +2,15 @@
 
 from django.contrib import admin
 
-from .models import AIDocument, AIEmbedding, AIJob, AIProposal, AIUsageLog
+from .models import (
+    AIChatMessage,
+    AIChatSession,
+    AIDocument,
+    AIEmbedding,
+    AIJob,
+    AIProposal,
+    AIUsageLog,
+)
 
 
 def register(model):
@@ -99,3 +107,20 @@ class AIDocumentAdmin(ReadOnlyAdmin):
 
     list_display = ('pk', 'kind', 'name', 'size', 'user', 'created')
     list_filter = ('kind',)
+
+
+@register(AIChatSession)
+class AIChatSessionAdmin(ReadOnlyAdmin):
+    """Conversations with the assistant. What was said is not shown here."""
+
+    list_display = ('pk', 'user', 'created', 'updated')
+    exclude = ('title',)
+
+
+@register(AIChatMessage)
+class AIChatMessageAdmin(ReadOnlyAdmin):
+    """Messages of conversations: who, when and with which backend, not what."""
+
+    list_display = ('pk', 'session', 'role', 'backend', 'stopped', 'created')
+    list_filter = ('role', 'backend', 'stopped')
+    exclude = ('text', 'steps')

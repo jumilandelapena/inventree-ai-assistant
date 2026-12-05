@@ -275,7 +275,6 @@ class AnthropicBackend:
         import anthropic
 
         client = self._get_client()
-        failed = {'backend': self.name, 'model': self.model}
         try:
             # No `thinking`, `temperature` or prefill: this model family manages
             # its own reasoning, and `effort` is the one depth control.
@@ -295,38 +294,15 @@ class AnthropicBackend:
                 betas=[FALLBACK_BETA],
                 fallbacks='default',
             )
-        except anthropic.AuthenticationError as exc:
-            raise GatewayError(
-                'auth',
-                'The Claude API rejected the API key. Check the key in the plugin settings.',
-                request_id=_request_id(exc),
-                **failed,
-            ) from exc
-        except anthropic.RateLimitError as exc:
-            raise GatewayError(
-                'rate_limited',
-                'The Claude API rate limit was reached. Try again in a minute.',
-                request_id=_request_id(exc),
-                **failed,
-            ) from exc
-        except anthropic.APIStatusError as exc:
-            raise GatewayError(
-                'api_error',
-                f'The Claude API returned an error (HTTP {exc.status_code}).',
-                request_id=_request_id(exc),
-                **failed,
-            ) from exc
-        except anthropic.APIConnectionError as exc:
-            raise GatewayError(
-                'connection', 'Could not reach the Claude API. Check the network.', **failed
-            ) from exc
+        except anthropic.APIError as exc:
+            raise api_failure(exc, backend=self.name, model=self.model) from exc
 
         seen = {
             'backend': self.name,
             # A server-side fallback answers with another model: record that one.
             'model': getattr(response, 'model', None) or self.model,
-            'usage': _usage(response.usage),
-            'request_id': getattr(response, '_request_id', None) or '',
+            'usage': usage_of(response),
+            'request_id': request_id_of(response),
         }
         stop_reason = response.stop_reason or ''
         if stop_reason == 'refusal':
@@ -346,7 +322,10 @@ class AnthropicBackend:
         return Result(data=data, stop_reason=stop_reason, **seen)
 
 
-def _usage(raw: Any) -> Usage:
+def usage_of(response: Any) -> Usage:
+    """The token counts of one answer of the API."""
+    raw = getattr(response, 'usage', None)
+
     def count(name: str) -> int:
         return int(getattr(raw, name, 0) or 0)
 
@@ -358,8 +337,39 @@ def _usage(raw: Any) -> Usage:
     )
 
 
-def _request_id(exc: Any) -> str:
-    return getattr(exc, 'request_id', None) or ''
+def request_id_of(response: Any) -> str:
+    """The id the API gave a request, for the usage log and for support."""
+    return getattr(response, '_request_id', None) or getattr(response, 'request_id', None) or ''
+
+
+def api_failure(exc: Exception, *, backend: str, model: str) -> GatewayError:
+    """An error of the SDK as an error a person can read. The most specific class first."""
+    import anthropic
+
+    failed = {'backend': backend, 'model': model, 'request_id': request_id_of(exc)}
+    if isinstance(exc, anthropic.AuthenticationError):
+        return GatewayError(
+            'auth',
+            'The Claude API rejected the API key. Check the key in the plugin settings.',
+            **failed,
+        )
+    if isinstance(exc, anthropic.RateLimitError):
+        return GatewayError(
+            'rate_limited',
+            'The Claude API rate limit was reached. Try again in a minute.',
+            **failed,
+        )
+    if isinstance(exc, anthropic.APIStatusError):
+        return GatewayError(
+            'api_error', f'The Claude API returned an error (HTTP {exc.status_code}).', **failed
+        )
+    if isinstance(exc, anthropic.APIConnectionError):
+        return GatewayError(
+            'connection', 'Could not reach the Claude API. Check the network.', **failed
+        )
+    return GatewayError(
+        'api_error', 'The Claude API gave an answer that could not be read.', **failed
+    )
 
 
 def make_backend(config: Config) -> Backend:

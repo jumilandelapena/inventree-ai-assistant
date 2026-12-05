@@ -15,7 +15,7 @@ its own.
 
 ## What it does today
 
-Version 0.7.0 has twenty-five features. Eleven are about parts, and three
+Version 0.8.0 has twenty-six features. Eleven are about parts, and three
 of those read a file: a PDF, a photo or a spreadsheet. Two answer questions
 about the whole inventory in plain words. Three look at the whole inventory
 and give advice: what to order, which build orders are held up, and where
@@ -23,7 +23,9 @@ the stock does not add up. Four are about orders: they read a supplier's
 quote or a customer's message, say where an order stands, and sort what
 came back. Five help with the daily work: they book a delivery in from its
 packing slip, show what a build order still needs, tell the history of a
-record, sum up the week, and draft a label or report template.
+record, sum up the week, and draft a label or report template. And one is a
+chat: an assistant that looks things up for you and prepares changes for
+you to approve.
 
 On the **AI Assistant** panel of a part:
 
@@ -232,6 +234,27 @@ For the daily work, where the work is done:
 To try the packing slip without an API key, use the sample in
 [demo/](demo/README.md).
 
+On the **AI Chat** page:
+
+- **Chat.** Ask in a conversation, the way you would ask a colleague:
+  "How many M3x25 SHS-ALL do we have?", "Where does PO0020 stand?", "What
+  should we order?", "Overdue purchase orders". The assistant looks the
+  answer up with a small set of tools, and under each answer you can open
+  what it looked at. It only sees what you may view.
+- **Changes are cards.** Ask for a change ("Order 200 of M3x25 SHS-ALL",
+  "Change the description of Red Chair to ...") and the assistant prepares
+  it as a suggestion. The card appears under the answer, with the same
+  *Approve* and *Reject* as everywhere else. Nothing is ordered or changed
+  until you approve, and a purchase order is created as a draft.
+- **Conversations are yours.** They are listed next to the chat, nobody
+  else can open them, you can delete them, and they are deleted on their
+  own after 30 days.
+
+| | |
+| --- | --- |
+| A question, and what was looked up for it | An order asked for in the chat, as a card |
+| ![A conversation with the assistant](docs/img/chat.png) | ![A draft purchase order prepared in the chat](docs/img/chat-order.png) |
+
 Everything a feature needs is in place and tested:
 
 - background jobs, so a slow model call never blocks the page
@@ -243,8 +266,8 @@ Everything a feature needs is in place and tested:
 
 ## Roadmap
 
-26 features are planned. Each milestone is one release that installs and works
-on its own.
+26 features were planned, and all of them are in. Each milestone is one
+release that installs and works on its own.
 
 | Version | Area | Features |
 | --- | --- | --- |
@@ -254,8 +277,8 @@ on its own.
 | 0.4.0 | Questions | Plain-English stock questions and reports |
 | 0.5.0 | Advice | Reorder advisor, build risk, stock anomalies, BOM check, storage location |
 | 0.6.0 | Orders | Quote to purchase order, message to sales order, order status, return triage |
-| **0.7.0** (this release) | Operations | Packing slip receiving, weekly digest, history in words, template drafts, build checklist |
-| 0.8.0 | Agent | Chat assistant with read tools and propose-only write tools |
+| 0.7.0 | Operations | Packing slip receiving, weekly digest, history in words, template drafts, build checklist |
+| **0.8.0** (this release) | Agent | Chat assistant: nine tools that look things up, two that prepare a suggestion |
 | 1.0.0 | Showcase | Docs, demo video, prompt-injection test suite |
 
 ## How it works
@@ -274,7 +297,9 @@ Six rules hold for every feature.
    order becomes a draft in InvenTree, which a person still has to place.
    A drafted template is put in InvenTree's editor and saved by a person.
    Receiving a delivery is the one approval that moves stock, and it goes
-   through InvenTree's own "receive" action, with the same checks.
+   through InvenTree's own "receive" action, with the same checks. The
+   chat is no exception: its tools can look things up and store a
+   proposal, and that is all they can do.
 2. **Every model call is a background job.** InvenTree's web client gives up
    on a request after five seconds. The API only queues a job; InvenTree's
    worker runs it; the panel polls until it is done. A job runs exactly once.
@@ -292,20 +317,24 @@ Six rules hold for every feature.
    Reading a packing slip and receiving from it need the right InvenTree
    asks for on its own "receive" action. The checklist, the history and
    the week change nothing, so the *view* role is enough for them.
-   Drafting a template is for staff.
+   Drafting a template is for staff. In the chat, every tool checks the
+   rights of the person who asks, and a tool that person may not use is
+   not offered to the model at all.
 4. **Mock by default.** With no API key, a built-in mock answers from simple
    rules. It is free, needs no network, gives the same answer for the same
    input, and passes the same schema checks as the real model. Every test and
    screenshot in this repository runs on it. A PDF or a photo cannot be read
    by rules, so there the mock knows the sample files in `demo/` and says
-   plainly that it does not know any other file.
+   plainly that it does not know any other file. The chat on the mock is
+   a set of rules that call the same tools the model would call.
 5. **Switches.** One master switch, one switch per feature, and a monthly
    budget in US dollars. When the budget is reached, model calls stop with a
    clear message. The mock is never blocked.
 6. **Record data is treated as data.** Text read from the inventory goes to
    the model inside a marked block, with an instruction never to follow
    anything inside it. The same holds for what a PDF, a photo or a
-   spreadsheet says. The answer must match a strict JSON schema before the
+   spreadsheet says, and for what a tool of the chat returns. The answer
+   of a feature must match a strict JSON schema before the
    plugin shows it. And because of rule 1, the worst a manipulated answer can
    do is produce an odd suggestion that a person then rejects.
 
@@ -548,6 +577,64 @@ record, the size of the label or page, and the template that is in the
 editor. It gets no record and no data. Only staff can ask for a draft,
 and the plugin never saves one.
 
+### Chat: tools that look up, and tools that suggest
+
+The chat is the one feature where the model decides what happens next. So
+what it can do is a short, fixed list, and every item on it is something
+the plugin already did for another feature.
+
+| Tool | What it does | Needs the right to |
+| --- | --- | --- |
+| `find_parts` | Finds parts by name, part number or description | view parts |
+| `part_details` | Stock by location, what is set aside and on order, minimum stock, suppliers | view parts (stock and suppliers only with their own rights) |
+| `look_up` | Finds a supplier, customer, category or location by name | view that kind of record |
+| `list_records` | Lists records that meet conditions, with the checked form of [Questions](#questions-the-model-fills-in-a-form-the-database-answers) | view that kind of record |
+| `count_records` | Counts or adds up, as one number or by group, with the same form | view that kind of record |
+| `order_status` | Where an order stands, or the checklist of a build order | view that kind of order |
+| `record_history` | What the audit log shows for an order or a part | view that record |
+| `what_to_order` | The reorder sums of the AI Advisor page | view parts and stock |
+| `week_summary` | The week of the AI Advisor page | view one kind of order |
+| `propose_part_change` | Stores a suggestion for a part: description, keywords, category, default location | change parts |
+| `propose_purchase_order` | Stores a suggestion for a draft purchase order with one supplier | add purchase orders |
+
+- **No tool writes.** Nine read. Two store a proposal, which is the same
+  proposal every other feature makes: a card, approved or rejected by a
+  person, written by InvenTree's own serializer as that person.
+- **The model never writes a query and never does sums.** It fills in the
+  form that the questions feature checks, and the database answers. Stock
+  levels, dates and reorder quantities come from the plugin's own code.
+  Asked for 60 screws that are sold in packs of 25, the suggestion says
+  three packs.
+- **Rights are checked twice.** A tool the person may not use is left out
+  of the request, so the model does not know it exists. If it is named
+  anyway, the call is refused. Inside a tool, each kind of record is
+  checked again: someone who may view parts but not stock gets the part
+  and no stock level.
+- **It has limits.** One answer may take eight calls of the model and
+  prepare three suggestions. A tool returns at most 8,000 characters. A
+  message is at most 2,000 characters and a conversation at most 30
+  questions. The monthly budget is checked before every further call.
+- **Earlier answers are not facts.** With a new message, the last twelve
+  messages of the conversation are sent along as text. What was looked up
+  for them is not: the assistant looks again, so a stock level from this
+  morning is never repeated as if it were current.
+- **What goes wrong is said.** A tool that fails tells the model why, so
+  it can try something else. An answer that ran out of steps, was cut
+  off, was declined by the model or hit the budget says so, and still
+  shows what was looked at.
+
+The loop is the tool runner of the official `anthropic` SDK, running
+inside InvenTree's background worker. It is not a hosted agent, because
+the tools have to run inside InvenTree, with the rights of the person who
+is signed in, and they have to work with no network at all.
+
+With no API key, a message is read by rules ("order 200 of ..." is an
+order, "where does PO0020 stand" is a status) and answered by a script
+that calls the same tools. So the steps under an answer, the cards and
+the permission checks are the real ones on the mock too. Only the
+understanding is simpler: it knows the kinds of question listed under
+"I can" when you say hello.
+
 ### Reading files
 
 A file is checked before it is stored or sent, and a file that is too large
@@ -581,7 +668,7 @@ You need InvenTree **1.7 or newer** with plugins enabled.
 2. Add this line to your `plugins.txt` and install it:
 
    ```
-   inventree-ai-assistant @ https://github.com/jumilandelapena/inventree-ai-assistant/releases/download/v0.7.0/inventree_ai_assistant-0.7.0-py3-none-any.whl
+   inventree-ai-assistant @ https://github.com/jumilandelapena/inventree-ai-assistant/releases/download/v0.8.0/inventree_ai_assistant-0.8.0-py3-none-any.whl
    ```
 
    ```bash
@@ -597,7 +684,8 @@ You need InvenTree **1.7 or newer** with plugins enabled.
    ```
 
 5. Open any part. The **AI Assistant** panel is in the list on the left, and
-   **AI Search**, **AI Ask** and **AI Advisor** are in the top bar. The same
+   **AI Search**, **AI Ask**, **AI Advisor** and **AI Chat** are in the top
+   bar. The same
    panel is on assemblies, stock items, build orders, suppliers, customers
    and orders. Staff find **Draft with AI** as a tab in the editor of a
    label or report template.
@@ -652,6 +740,9 @@ cost.
 | Feature: history in words | on | Tell the history of a part, a stock item, an order or a build order from its audit log. |
 | Feature: this week | on | What is late, what is due and what waits for a decision, on the AI Advisor page. |
 | Feature: draft a template | on | Draft a label or report template from a request, in the template editor. Staff only. |
+| Feature: chat | on | A conversation with the assistant on the AI Chat page. It looks things up with the rights of the person who asks. |
+| Chat: prepare suggestions | on | Lets the assistant prepare changes in a conversation, such as a draft purchase order. A person still approves each one. Off: it only answers. |
+| Chat: days to keep a conversation | 30 | A conversation nobody wrote in for this many days is deleted. 0 keeps conversations until their owner deletes them. |
 | This week: group to notify | empty | Name of the user group that gets a notification with the digest once a week. Empty means nobody. No model is called for it. |
 | Advice: days of use to look at | 90 | The reorder advice works out the use per day over this many days. |
 | Advice: default delivery time | 14 | In days. Used for a supplier with fewer than two completed purchase orders to learn the delivery time from. |
@@ -714,6 +805,20 @@ endpoint answers "not found".
   editor, and the names of the fields a template of that kind may use. No
   record and no data goes with it.
 - The weekly notification is made without any model call.
+- A chat message sends your message, up to twelve earlier messages of
+  that conversation (their text only), and what the tools returned for
+  this answer. That is real data from your inventory: names of parts with
+  their stock, lines of an order, names of suppliers. It is only what you
+  may view, and each result is cut to 8,000 characters. This is the one
+  feature where the model chooses what is looked up, so it is also the
+  one that can send the most. Switch *Feature: chat* off if that is not
+  wanted.
+- Conversations are stored in the plugin's own tables, and what was said
+  is stored nowhere else: the job that answers a message keeps no text.
+  Only their owner can open them through the plugin, the admin pages list
+  them without their text, and they are deleted 30 days after the last
+  message. Deleting a conversation deletes its text. A suggestion it made
+  stays, like any other suggestion.
 - Each call is logged with its input, output and cached tokens, the request
   id, and the cost worked out from the price table.
 - Requests use structured output, so the answer is always valid JSON of a
@@ -800,18 +905,20 @@ inventree_ai/
   operations.py  counts late and due orders and what waits for a decision
   notify.py      the weekly notification, sent by InvenTree's scheduler
   templating.py  the checks on a drafted template (pure Python)
+  agent/         the chat: its tools, the loop on Claude, the rules of the mock
   files.py       checks on PDFs, photos and spreadsheets (size, type, pages)
   tables.py      reads CSV, TSV and Excel into rows
   documents.py   uploads: who owns them, when they are deleted
   jobs.py        background jobs
   proposals.py   approve and reject, one "kind" per sort of change
   order_proposals.py  the kinds that come from reading orders
-  models.py      AIJob, AIProposal, AIUsageLog, AIEmbedding, AIDocument
+  models.py      AIJob, AIProposal, AIUsageLog, AIEmbedding, AIDocument,
+                 AIChatSession, AIChatMessage
   api/           REST endpoints under /plugin/inventree-ai/
   tests/         tests that run inside InvenTree
 frontend/        React panel, search page, ask page with its charts,
-                 advisor page, dashboard item, settings page, the tab in
-                 the template editor, Playwright tests
+                 advisor page, chat page, dashboard item, settings page,
+                 the tab in the template editor, Playwright tests
 tests_pure/      tests with no Django
 demo/            sample files for the features that read a file or a text,
                  and scripts that give the demo dataset some stock history
@@ -822,7 +929,7 @@ demo/            sample files for the features that read a file or a text,
 
 Deactivate the plugin in the Admin Center, remove its line from `plugins.txt`
 and run `pip uninstall inventree-ai-assistant`. InvenTree keeps working. The
-plugin's five tables (`inventree_ai_*`) stay in the database with their
+plugin's seven tables (`inventree_ai_*`) stay in the database with their
 history. To drop them, run this *before* uninstalling, while the plugin is
 still active:
 

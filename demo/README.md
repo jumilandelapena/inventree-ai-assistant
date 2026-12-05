@@ -63,6 +63,29 @@ The other operations features need no file:
 | This week | The **AI Advisor** page | The late orders of every kind (the demo dataset is years old), a returned item without a decision and a part below its minimum |
 | Draft a template | *Admin Center > Label Templates* or *Report Templates*, open a template, tab **Draft with AI** | Ask for "QR code on the left, the part name in bold, the IPN and the category below it" and look at the preview. Nothing is saved until you press save |
 
+## Things to ask the chat
+
+The **AI Chat** page needs no file. On the demo dataset, with no API key,
+these messages show what it can do:
+
+| Type this | What you get |
+| --- | --- |
+| `How many M3x25 SHS-ALL do we have?` | The stock of the part and where it is |
+| `Where does PO0020 stand?` | What is received, what is late |
+| `What happened to PO0020?` | The history of the order from the audit log |
+| `Is BO0026 ready to complete?` | The checklist of the build order |
+| `What should we order?` | The parts that run short, with a quantity and a supplier |
+| `What is late this week?` | The week of the AI Advisor page |
+| `Overdue purchase orders` | A list, from the checked form of AI Ask |
+| `How many parts per category?` | A count by group |
+| `Order 200 of M3x25 SHS-ALL` | A card with a draft purchase order to approve or reject |
+| `Change the description of Red Chair to: A red chair with four legs.` | A card with the new description |
+| `Move Red Chair to the category Furniture/Tables` | A card with the move |
+
+Without a key the chat reads a message by rules, so keep to these kinds
+of sentence. Say `hello` and it lists what it understands. With a key the
+model reads the message, and you can ask as you like.
+
 ## Stock history for the AI Advisor page
 
 The InvenTree demo dataset has almost no stock movements in the last
