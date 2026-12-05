@@ -26,14 +26,16 @@ const APPROVE_LABEL: Record<string, string> = {
   'purchase_order.create': 'Approve and create draft order',
   'sales_order.create': 'Approve and create draft order',
   'supplier_part.create': 'Approve and add supplier parts',
-  'return_order.triage': 'Approve and set outcomes'
+  'return_order.triage': 'Approve and set outcomes',
+  'purchase_order.receive': 'Approve and receive'
 };
 
 /** What a person lacks when a suggestion is shown but cannot be approved. */
 const NEEDS: Record<string, string> = {
   'purchase_order.create': 'add purchase orders',
   'sales_order.create': 'add sales orders',
-  'supplier_part.create': 'add supplier parts'
+  'supplier_part.create': 'add supplier parts',
+  'purchase_order.receive': 'receive purchase orders'
 };
 
 /** Up to this many characters a value is a number or a code, not a text. */

@@ -1,4 +1,4 @@
-"""Read orders and the catalogue for the order features (17 to 20).
+"""Read orders and the catalogue for the order features (17 to 21).
 
 The rules are in :mod:`inventree_ai.orderstate` and
 :mod:`inventree_ai.matching`, which know nothing about Django. This module
@@ -81,6 +81,53 @@ def part_names(part_ids: Any) -> dict[int, str]:
     from part.models import Part
 
     return {part.pk: part.full_name for part in Part.objects.filter(pk__in=list(part_ids))}
+
+
+# --- a delivery against the lines of a purchase order ------------------------------
+
+
+def ordered_lines(order: Any) -> list[matching.Ordered]:
+    """The lines of a purchase order, as a packing slip is matched to them."""
+    rows = order.lines.select_related('part__part', 'part__manufacturer_part').order_by('pk')
+    lines = []
+    for line in rows:
+        source = line.part
+        if source is None or source.part is None:
+            # A line without a part cannot be booked into stock.
+            continue
+        maker = source.manufacturer_part
+        lines.append(
+            matching.Ordered(
+                line_id=line.pk,
+                sku=source.SKU or '',
+                part_id=source.part_id,
+                part_name=source.part.name,
+                mpn=(maker.MPN or '') if maker else '',
+                ipn=source.part.IPN or '',
+                quantity=_number(line.quantity),
+                received=_number(line.received),
+            )
+        )
+    return lines
+
+
+def destinations(line_ids: Any) -> dict[int, tuple[int, str]]:
+    """Where each line of a purchase order goes when it is received: (id, name).
+
+    InvenTree's own order: the line, then the order, then the default location
+    of the part. A line with none of the three is not in the answer.
+    """
+    from order.models import PurchaseOrderLineItem
+
+    rows = PurchaseOrderLineItem.objects.filter(pk__in=list(line_ids)).select_related(
+        'destination', 'order__destination', 'part__part__default_location'
+    )
+    found = {}
+    for line in rows:
+        place = line.get_destination()
+        if place is not None:
+            found[line.pk] = (place.pk, place.pathstring or place.name)
+    return found
 
 
 # --- where an order stands -----------------------------------------------------------

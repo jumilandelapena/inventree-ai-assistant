@@ -1,4 +1,4 @@
-"""The mock answers of the order tasks (features 17 to 20)."""
+"""The mock answers of the order tasks (features 17 to 21)."""
 
 from pathlib import Path
 
@@ -391,3 +391,48 @@ def test_a_pdf_reaches_the_mock_as_a_hash():
     )
     assert isinstance(result.data, QuoteRead)
     assert result.data.quote_number == 'NQ-48213'
+
+
+# --- feature 21: packing slip --------------------------------------------------------
+
+SLIP = """Northfield Components - Packing slip PS-20931
+Date: 2026-12-04
+Your order: PO0020
+
+NFC-R100-0402 | Thick film resistor 100R | 5000 | Lot 2611A
+NFC-CAN-2561  | CAN transceiver | 250 | backordered
+10 x ABC-123 Blue widget (batch B77)
+3 pcs Table leg
+Total weight 2.4 kg
+"""
+
+
+def test_a_packing_slip_gives_its_lines_batches_and_numbers():
+    read = orders.slip_read({'text': SLIP, 'order': {'supplier': 'Northfield Components'}})
+    assert read['is_delivery'] is True
+    assert (read['order_reference'], read['document_number'], read['document_date']) == (
+        'PO0020',
+        'PS-20931',
+        '2026-12-04',
+    )
+    assert read['supplier_name'] == 'Northfield Components'
+    assert [(line['sku'], line['quantity'], line['batch']) for line in read['lines']] == [
+        ('NFC-R100-0402', 5000, '2611A'),
+        ('ABC-123', 10, 'B77'),
+        ('', 3, ''),
+    ]
+    assert read['lines'][1]['description'] == 'Blue widget'
+    # The line that did not ship is named, and is not among the lines.
+    assert 'not shipped: 1' in read['reasoning']
+    assert read['confidence'] == 'medium'
+
+
+def test_text_without_items_is_not_a_delivery():
+    read = orders.slip_read({'text': 'Hello, when can we expect the goods?'})
+    assert read['is_delivery'] is False
+    assert read['lines'] == []
+
+
+def test_an_unknown_pdf_is_not_read_as_a_slip():
+    read = orders.slip_read({'_files': [{'sha256': 'a' * 64, 'name': 'slip.pdf'}]})
+    assert read['is_delivery'] is False

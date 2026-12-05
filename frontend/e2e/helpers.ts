@@ -1,8 +1,4 @@
-import {
-  type APIRequestContext,
-  type Page,
-  expect
-} from '@playwright/test';
+import { type APIRequestContext, expect, type Page } from '@playwright/test';
 
 /** Logins of the InvenTree demo dataset. */
 export type User = { username: string; password: string };
@@ -18,7 +14,8 @@ export function basicAuth(user: User) {
 
 const headers = basicAuth(ADMIN);
 
-function rows(data: any): any[] {
+/** The rows of a list answer, whether it came in pages or not. */
+export function rows(data: any): any[] {
   return Array.isArray(data) ? data : data.results;
 }
 
@@ -140,4 +137,70 @@ export async function openFeature(page: Page, partId: number, feature: string) {
   const section = page.getByTestId(`ai-feature-${feature}`);
   await expect(section).toBeVisible();
   return section;
+}
+
+/** A list from InvenTree's API or from the plugin's (then with its own headers). */
+export async function list(
+  request: APIRequestContext,
+  url: string,
+  params: Record<string, string | number | boolean>,
+  auth: Record<string, string> = headers
+): Promise<any[]> {
+  const response = await request.get(url, {
+    params: { limit: 200, ...params },
+    headers: auth
+  });
+  expect(response.ok(), `${url}: ${await response.text()}`).toBeTruthy();
+  return rows(await response.json());
+}
+
+/** The id of a purchase, sales or return order of the demo dataset. */
+export async function findOrder(
+  request: APIRequestContext,
+  kind: 'po' | 'so' | 'ro',
+  reference: string
+): Promise<number> {
+  const found = await list(request, `/api/order/${kind}/`, {
+    search: reference
+  });
+  const order = found.find((item) => item.reference === reference);
+  expect(order, `demo order ${reference}`).toBeTruthy();
+  return order.pk;
+}
+
+/** Wait until no toast covers the page (they stay open under the mouse). */
+export async function quiet(page: Page) {
+  await page.mouse.move(5, 5);
+  await expect(page.locator('.mantine-Notification-root')).toHaveCount(0, {
+    timeout: 15_000
+  });
+}
+
+/** Open the AI Assistant panel of a record and return one feature's section. */
+export async function openPanel(page: Page, path: string, feature: string) {
+  await page.goto(`/web/${path}/inventree-ai-panel`);
+  const section = page.getByTestId(`ai-feature-${feature}`);
+  await expect(section).toBeVisible();
+  return section;
+}
+
+export type Section = Awaited<ReturnType<typeof openPanel>>;
+
+/** Start a feature and wait for its findings. */
+export async function run(section: Section, button: string) {
+  await section.getByRole('button', { name: button, exact: true }).click();
+  await expect(section.getByTestId('ai-advice')).toBeVisible({
+    timeout: 60_000
+  });
+  await expect(
+    section.getByRole('button', { name: button, exact: true })
+  ).toBeEnabled({ timeout: 60_000 });
+}
+
+export function finding(section: Section, title: string) {
+  return section.getByTestId('ai-finding').filter({ hasText: title }).first();
+}
+
+export function proposal(section: Section, title: string) {
+  return section.getByTestId('ai-proposal').filter({ hasText: title });
 }

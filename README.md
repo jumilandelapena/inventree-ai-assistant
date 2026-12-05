@@ -15,13 +15,15 @@ its own.
 
 ## What it does today
 
-Version 0.6.0 has twenty features. Eleven are about parts, and three of
-those read a file: a PDF, a photo or a spreadsheet. Two answer questions
+Version 0.7.0 has twenty-five features. Eleven are about parts, and three
+of those read a file: a PDF, a photo or a spreadsheet. Two answer questions
 about the whole inventory in plain words. Three look at the whole inventory
 and give advice: what to order, which build orders are held up, and where
 the stock does not add up. Four are about orders: they read a supplier's
 quote or a customer's message, say where an order stands, and sort what
-came back.
+came back. Five help with the daily work: they book a delivery in from its
+packing slip, show what a build order still needs, tell the history of a
+record, sum up the week, and draft a label or report template.
 
 On the **AI Assistant** panel of a part:
 
@@ -184,6 +186,52 @@ plugin, with exact rules (see
 To try these without an API key, use the sample quote and message in
 [demo/](demo/README.md).
 
+For the daily work, where the work is done:
+
+- **Receive from a packing slip.** On a purchase order that is placed,
+  paste the packing slip or the invoice of a delivery, or pick a PDF that
+  is attached to the order. Every item is shown with the line of the
+  order it belongs to and how much of that line came in before. What fits
+  goes into one suggestion to receive. Change a quantity or leave a line
+  out, approve, and the items are in stock at their destination, with
+  their batch code. An item that was not ordered is never booked in, and
+  the order is not marked as complete.
+- **Checklist.** On a build order: the steps InvenTree itself checks
+  before the order can be completed, each one done, to do or blocked.
+  Stock that is not set aside, outputs that are not created, tracked
+  parts that are not installed, tests that are not passed: each step
+  names what is in the way and what to do next.
+- **History in words.** On a part, a stock item, an order and a build
+  order: what happened to the record, from InvenTree's audit log. Who
+  changed the status, which dates were moved, which quantities and prices
+  were changed, who did most of it, and when nothing happened for a long
+  time.
+- **This week.** The first check on the **AI Advisor** page: the open
+  orders that are late, across purchasing, sales, builds and returns,
+  what is due in the next seven days, the returned items and suggestions
+  that wait for a decision, and the parts below their minimum stock. Once
+  a week InvenTree can send the people of one group a notification with
+  the headline and a link to the page.
+- **Draft a template.** In InvenTree's editor for label and report
+  templates there is a new tab, **Draft with AI**. Say what the label or
+  the report should show, and the assistant writes the template and puts
+  it in the editor. It never saves anything: you look at the preview and
+  save it yourself. The draft is checked first (see
+  [Templates](#templates-a-draft-is-checked-before-you-see-it)). For
+  staff only, as template editing is.
+
+| | |
+| --- | --- |
+| A packing slip, matched to the lines of the order | What a build order still needs |
+| ![A packing slip read on a purchase order](docs/img/receive.png) | ![The checklist of a build order](docs/img/build-checklist.png) |
+| The history of a purchase order | A label template, drafted in InvenTree's editor |
+| ![The history of a purchase order in words](docs/img/history.png) | ![A label template drafted in the template editor](docs/img/template-draft.png) |
+
+![This week, on the AI Advisor page](docs/img/digest.png)
+
+To try the packing slip without an API key, use the sample in
+[demo/](demo/README.md).
+
 Everything a feature needs is in place and tested:
 
 - background jobs, so a slow model call never blocks the page
@@ -205,8 +253,8 @@ on its own.
 | 0.3.0 | Documents | Data sheet reader, photo to part, messy BOM import |
 | 0.4.0 | Questions | Plain-English stock questions and reports |
 | 0.5.0 | Advice | Reorder advisor, build risk, stock anomalies, BOM check, storage location |
-| **0.6.0** (this release) | Orders | Quote to purchase order, message to sales order, order status, return triage |
-| 0.7.0 | Operations | Packing slip receiving, weekly digest, history summary, template drafts, build checklist |
+| 0.6.0 | Orders | Quote to purchase order, message to sales order, order status, return triage |
+| **0.7.0** (this release) | Operations | Packing slip receiving, weekly digest, history in words, template drafts, build checklist |
 | 0.8.0 | Agent | Chat assistant with read tools and propose-only write tools |
 | 1.0.0 | Showcase | Docs, demo video, prompt-injection test suite |
 
@@ -224,6 +272,9 @@ Six rules hold for every feature.
    over to it: a BOM import ends on InvenTree's import screen and a part
    found on a photo ends in InvenTree's new-part form. A suggested purchase
    order becomes a draft in InvenTree, which a person still has to place.
+   A drafted template is put in InvenTree's editor and saved by a person.
+   Receiving a delivery is the one approval that moves stock, and it goes
+   through InvenTree's own "receive" action, with the same checks.
 2. **Every model call is a background job.** InvenTree's web client gives up
    on a request after five seconds. The API only queues a job; InvenTree's
    worker runs it; the panel polls until it is done. A job runs exactly once.
@@ -238,6 +289,10 @@ Six rules hold for every feature.
    same way: what a person may not view is not counted, and the page says
    what was left out. A suggested purchase order can only be seen with the
    *view* role for purchase orders and approved with the *add* role.
+   Reading a packing slip and receiving from it need the right InvenTree
+   asks for on its own "receive" action. The checklist, the history and
+   the week change nothing, so the *view* role is enough for them.
+   Drafting a template is for staff.
 4. **Mock by default.** With no API key, a built-in mock answers from simple
    rules. It is free, needs no network, gives the same answer for the same
    input, and passes the same schema checks as the real model. Every test and
@@ -422,6 +477,77 @@ whose notes say nothing gets no suggestion. A line that got an outcome in
 the meantime stops the approval, so a decision a person made is never
 overwritten.
 
+**A packing slip follows the same split.** The model lists what the slip
+says was delivered. The plugin finds the line of the order: by the
+supplier's order code, then the manufacturer part number, then your own
+part number, then the exact name. An item that is on the order twice goes
+to the line that is still open, and is left out when two are. An item
+that is not on the order is left out and named. The items go to the
+destination of their line, then of the order, then to the default
+location of the part, and a line with none of these is left out. The
+result warns when
+the slip names another order or another supplier, and when more came than
+was ordered. Approving runs InvenTree's own "receive" action as the
+person who approved, so an order that was completed or cancelled in the
+meantime is refused.
+
+### Operations: what is counted, and what is told
+
+The checklist, the history and the week work like the advice. The plugin
+works out every point, and the model only puts them into words, under the
+same number check.
+
+- *Checklist.* The steps are the conditions InvenTree checks before it
+  lets an output or a build order be completed: stock set aside for every
+  line, outputs created, tracked parts installed in each output, required
+  tests passed, outputs completed, child build orders closed. Whether the
+  last ones count follows the settings of your InvenTree.
+- *History.* One entry of the audit log is one change, with the old and
+  the new value of each field. The plugin groups them: status, dates,
+  lines, other fields, people, pauses of 30 days or more. Entries of what
+  hangs on the record count too, such as the lines of an order. The log
+  is read by the rules of InvenTree's own audit API, so nobody is told
+  about a change they may not see. A dated change in the story must be in
+  the log, or the sentence is dropped.
+- *This week.* An order is late when it is open and past its target
+  date. Only what the person may view is counted, so two people can see
+  different numbers. The weekly notification calls no model at all: it
+  carries the headline the plugin counted, for each person their own.
+
+### Templates: a draft is checked before you see it
+
+InvenTree renders label and report templates with Django's template
+language, and a template can do more than print. It can call methods of a
+record, and InvenTree only stops a template from *reading* a few secret
+tables. So a draft that a model wrote is not put in the editor unseen.
+
+The plugin reads the draft tag by tag and refuses it unless all of this
+holds:
+
+- it extends one of InvenTree's own base templates for that kind;
+- it uses only tags and filters from a fixed list. Tags that include
+  another file, look up any table, read a setting or switch off escaping
+  are not on it;
+- it names nothing that starts with an underscore, nothing that reads
+  like a secret (`password`, `token`, `api_key`), and no method of a
+  record. Only plain fields and a short list of harmless calls such as
+  `count` and `all` pass;
+- its HTML has no script, frame, form or link tag, and no address:
+  nothing that would be fetched from the network when the page is
+  printed. A picture can only come from InvenTree's own image and barcode
+  tags;
+- Django can compile it.
+
+A refused draft is not shown. You get the reasons in plain words. A name
+the plugin does not know for that kind of record is not refused but
+listed, so you know what to look at in the preview. The result also lists
+every field the template reads.
+
+The assistant gets your request, the names it may use for that kind of
+record, the size of the label or page, and the template that is in the
+editor. It gets no record and no data. Only staff can ask for a draft,
+and the plugin never saves one.
+
 ### Reading files
 
 A file is checked before it is stored or sent, and a file that is too large
@@ -431,6 +557,7 @@ is refused with a clear message. Nothing is ever cut short silently.
 | --- | --- | --- |
 | PDF data sheet | 20 MB, 100 pages, no password | Read from the part's attachments. It stays where it is. |
 | PDF quote or order | 20 MB, 100 pages, no password | Read from the attachments of the supplier or customer. It stays where it is. |
+| PDF packing slip or invoice | 20 MB, 100 pages, no password | Read from the attachments of the purchase order. It stays where it is. |
 | Pasted text | 20,000 characters | Kept with the job that read it, in the plugin's own table. |
 | Photo | 15 MB; JPEG, PNG or WebP | Scaled to at most 2000 pixels and saved again without its metadata (such as the place it was taken). Deleted as soon as it has been read. |
 | Parts list | 5 MB, 5000 lines; CSV, TSV or .xlsx | Kept until you approve or reject the suggestion. |
@@ -438,8 +565,8 @@ is refused with a clear message. Nothing is ever cut short silently.
 - The type of a file is decided from its first bytes, not from its name.
 - An attachment that is a link to a web page is never fetched.
 - An upload nobody came back for is deleted after seven days.
-- Of a quote or a message, the first 50 lines are looked at. When there
-  are more, the result says so.
+- Of a quote, a message or a packing slip, the first 50 lines are looked
+  at. When there are more, the result says so.
 - The answer of the model is checked against the file: a page the PDF does
   not have is not shown as a page, a column that is not in the spreadsheet
   is dropped, and a value InvenTree cannot read (an unknown unit, a choice
@@ -454,7 +581,7 @@ You need InvenTree **1.7 or newer** with plugins enabled.
 2. Add this line to your `plugins.txt` and install it:
 
    ```
-   inventree-ai-assistant @ https://github.com/jumilandelapena/inventree-ai-assistant/releases/download/v0.6.0/inventree_ai_assistant-0.6.0-py3-none-any.whl
+   inventree-ai-assistant @ https://github.com/jumilandelapena/inventree-ai-assistant/releases/download/v0.7.0/inventree_ai_assistant-0.7.0-py3-none-any.whl
    ```
 
    ```bash
@@ -471,7 +598,12 @@ You need InvenTree **1.7 or newer** with plugins enabled.
 
 5. Open any part. The **AI Assistant** panel is in the list on the left, and
    **AI Search**, **AI Ask** and **AI Advisor** are in the top bar. The same
-   panel is on assemblies, build orders, suppliers, customers and orders.
+   panel is on assemblies, stock items, build orders, suppliers, customers
+   and orders. Staff find **Draft with AI** as a tab in the editor of a
+   label or report template.
+6. Optional, for the weekly notification: enable **Schedule integration**
+   under *Plugin Settings*, and name a user group in the plugin's setting
+   *This week: group to notify*.
 
 It now runs on the mock backend. For real answers, add a Claude API key in the
 plugin's settings, or set the `ANTHROPIC_API_KEY` environment variable for the
@@ -515,6 +647,12 @@ cost.
 | Feature: message to sales order | on | Read an order a customer sent, on the page of the customer, and suggest a draft sales order. |
 | Feature: where an order stands | on | Explain where a purchase order, a sales order or a return order stands. |
 | Feature: sort the returns | on | Suggest what to do with each item on a return order. |
+| Feature: receive from a packing slip | on | Read the packing slip of a delivery on a placed purchase order and suggest which lines to receive. |
+| Feature: build checklist | on | Show what is left to do before a build order can be completed, on the build order. |
+| Feature: history in words | on | Tell the history of a part, a stock item, an order or a build order from its audit log. |
+| Feature: this week | on | What is late, what is due and what waits for a decision, on the AI Advisor page. |
+| Feature: draft a template | on | Draft a label or report template from a request, in the template editor. Staff only. |
+| This week: group to notify | empty | Name of the user group that gets a notification with the digest once a week. Empty means nobody. No model is called for it. |
 | Advice: days of use to look at | 90 | The reorder advice works out the use per day over this many days. |
 | Advice: default delivery time | 14 | In days. Used for a supplier with fewer than two completed purchase orders to learn the delivery time from. |
 | Advice: reserve | 7 | Days of use kept as a reserve when a part has no minimum stock, or a smaller one. |
@@ -561,6 +699,21 @@ endpoint answers "not found".
   dates, quantities and the names of its parts. Sorting returns sends the
   description of the return order and, for each line without an outcome,
   the name of the part, its serial number and the notes of the line.
+- Reading a packing slip sends that document, the number of the order
+  and the name of the supplier. The lines of your order stay on the
+  server, and the items are matched there.
+- The checklist sends the open steps of that one build order, with their
+  numbers. The week sends its points: counts, and for each point the
+  references of up to five orders with the name of the supplier, customer
+  or part.
+- The history sends at most 12 points about that one record. They hold
+  the user names of the people who changed it, dates, and old and new
+  values of fields, each cut to 60 characters. What the person may not
+  view is not in them.
+- A template draft sends your request, the template that is in the
+  editor, and the names of the fields a template of that kind may use. No
+  record and no data goes with it.
+- The weekly notification is made without any model call.
 - Each call is logged with its input, output and cached tokens, the request
   id, and the cost worked out from the price table.
 - Requests use structured output, so the answer is always valid JSON of a
@@ -610,7 +763,9 @@ docker compose exec -T inventree-server sh -c "cd src/backend/InvenTree && pytho
 ```
 
 The browser tests of the order features read sample quotes from a made-up
-supplier. Add that supplier once (on a demo database only):
+supplier, and the packing slip test receives on purchase order `PO0020`.
+Add that supplier and give the order a destination once (on a demo
+database only):
 
 ```bash
 docker compose exec -T inventree-server sh -c "cd src/backend/InvenTree && python manage.py shell" < demo/seed_orders.py
@@ -637,6 +792,14 @@ inventree_ai/
   matching.py    which record a line of a quote or message means (pure Python)
   orderstate.py  where an order stands: late, short, waiting (pure Python)
   orders.py      reads suppliers, customers and orders for those rules
+  buildstate.py  the checklist of a build order (pure Python)
+  builds.py      reads a build order for that checklist
+  history.py     what an audit log shows: status, dates, lines, pauses (pure Python)
+  auditlog.py    reads the audit log of a record, as far as the person may
+  digest.py      the points of the week, in order (pure Python)
+  operations.py  counts late and due orders and what waits for a decision
+  notify.py      the weekly notification, sent by InvenTree's scheduler
+  templating.py  the checks on a drafted template (pure Python)
   files.py       checks on PDFs, photos and spreadsheets (size, type, pages)
   tables.py      reads CSV, TSV and Excel into rows
   documents.py   uploads: who owns them, when they are deleted
@@ -647,11 +810,12 @@ inventree_ai/
   api/           REST endpoints under /plugin/inventree-ai/
   tests/         tests that run inside InvenTree
 frontend/        React panel, search page, ask page with its charts,
-                 advisor page, dashboard item, settings page, Playwright tests
+                 advisor page, dashboard item, settings page, the tab in
+                 the template editor, Playwright tests
 tests_pure/      tests with no Django
-demo/            sample files for the features that read a file, and
-                 scripts that give the demo dataset some stock history and
-                 the supplier of the sample quotes
+demo/            sample files for the features that read a file or a text,
+                 and scripts that give the demo dataset some stock history
+                 and the supplier of the sample quotes
 ```
 
 ## Remove

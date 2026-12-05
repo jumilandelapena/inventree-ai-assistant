@@ -1,5 +1,55 @@
 # Changelog
 
+## 0.7.0
+
+Operations: five features for the daily work on orders, builds and
+templates.
+
+- Receive from a packing slip, on a purchase order that is placed: paste
+  the packing slip or the invoice of a delivery, or pick an attached
+  PDF. Every item is shown with the line of the order it belongs to.
+  What fits goes into one suggestion to receive, with quantities you can
+  change and the batch codes of the slip.
+- The model only lists what the document says. The line of the order is
+  found by the plugin: order code, manufacturer part number, internal
+  part number, exact name. An item that is not on the order, or that
+  fits two open lines, is left out and named.
+- Approving receives the items through InvenTree's own "receive" action,
+  as the person who approved, into the destination of the line, of the
+  order or of the part. The order is not completed. It needs the same
+  right as receiving by hand.
+- The result warns when the document names another order or another
+  supplier, and when more came than is still open.
+- Checklist, on a build order: the steps InvenTree checks before the
+  order can be completed, each one done, to do or blocked, with what is
+  in the way.
+- History in words, on parts, stock items, orders and build orders: what
+  the audit log shows, grouped into status, dates, lines, other fields,
+  people and pauses. It is read by the rules of InvenTree's own audit
+  API, so nobody is told about a change they may not see.
+- This week, the first check on the AI Advisor page: late orders across
+  purchasing, sales, builds and returns, what is due in seven days, what
+  waits for a decision, and parts below their minimum stock.
+- A weekly notification with the headline of the week and a link to the
+  page, for the people of one user group. No model is called for it. It
+  needs InvenTree's schedule integration, and is off until a group is
+  named.
+- Draft a template, as a new tab in InvenTree's editor for label and
+  report templates: say what it should show and get a draft in the
+  editor. Nothing is saved for you. For staff only.
+- A drafted template is checked before it is shown: only InvenTree's
+  base templates, a fixed list of tags and filters, no method calls, no
+  secret-looking names, nothing fetched from the network. A draft that
+  fails is refused with the reasons.
+- For the checklist, the history and the week, every point is worked out
+  by the plugin. The model puts them into words, under the same number
+  check as the advice.
+- Six new settings: a switch per feature, and the group to notify.
+- New sample in `demo/`: a packing slip for purchase order `PO0020` of
+  the demo dataset. `demo/seed_orders.py` gives that order a
+  destination.
+- No database change. Run `invoke static` after upgrading.
+
 ## 0.6.0
 
 Orders: four features that read what suppliers and customers send, and

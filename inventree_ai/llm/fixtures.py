@@ -117,3 +117,6 @@ QUOTES: dict[str, dict[str, Any]] = {
 
 # No sample order comes as a PDF: the sample customer order is an email to paste.
 ORDERS: dict[str, dict[str, Any]] = {}
+
+# No sample packing slip comes as a PDF either: the sample is text to paste.
+SLIPS: dict[str, dict[str, Any]] = {}

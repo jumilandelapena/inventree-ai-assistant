@@ -48,7 +48,9 @@ def _one_line(text: Any, limit: int) -> str:
     return ' '.join(str(text or '').split())[:limit]
 
 
-def explain(ctx: Any, task: str, facts: dict[str, Any]) -> tuple[str, dict[str, str], int]:
+def explain(
+    ctx: Any, task: str, facts: dict[str, Any], *, summary_limit: int = MAX_SUMMARY
+) -> tuple[str, dict[str, str], int]:
     """Ask the model for the words: (summary, note by finding key, sentences dropped).
 
     With no findings there is nothing to explain and no call is made.
@@ -69,7 +71,7 @@ def explain(ctx: Any, task: str, facts: dict[str, Any]) -> tuple[str, dict[str, 
             notes[entry.key] = text
         else:
             dropped += 1
-    summary = _one_line(answer.summary, MAX_SUMMARY)
+    summary = _one_line(answer.summary, summary_limit)
     if summary and not numbers.backed(summary, facts):
         summary = ''
         dropped += 1

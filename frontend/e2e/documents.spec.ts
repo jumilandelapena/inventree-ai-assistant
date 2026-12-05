@@ -3,8 +3,8 @@ import { fileURLToPath } from 'node:url';
 
 import {
   type APIRequestContext,
-  type Page,
   expect,
+  type Page,
   test
 } from '@playwright/test';
 
@@ -172,7 +172,9 @@ test('photo: a label is matched to the part that carries its number', async ({
   await page.goto('/web/plugin/inventree-ai/search');
   const photo = page.getByTestId('ai-photo');
   await expect(photo).toBeVisible();
-  await expect(photo.getByRole('button', { name: 'Read photo' })).toBeDisabled();
+  await expect(
+    photo.getByRole('button', { name: 'Read photo' })
+  ).toBeDisabled();
   await photo
     .locator('input[type=file]')
     .setInputFiles(demo('label-capacitor.jpg'));
@@ -203,7 +205,9 @@ test('photo: an unknown part opens the new-part form, filled in', async ({
   await login(page, ADMIN);
   await page.goto('/web/plugin/inventree-ai/search');
   const photo = page.getByTestId('ai-photo');
-  await photo.locator('input[type=file]').setInputFiles(demo('label-switch.jpg'));
+  await photo
+    .locator('input[type=file]')
+    .setInputFiles(demo('label-switch.jpg'));
   await photo.getByRole('button', { name: 'Read photo' }).click();
 
   const result = photo.getByTestId('ai-photo-result');
@@ -261,7 +265,9 @@ test('BOM import: a messy file opens the import screen with its columns matched'
   const section = await openFeature(page, partId, 'part_bom_import');
   const start = section.getByRole('button', { name: 'Read file' });
   await expect(start).toBeDisabled();
-  await section.locator('input[type=file]').setInputFiles(demo('bom-messy.csv'));
+  await section
+    .locator('input[type=file]')
+    .setInputFiles(demo('bom-messy.csv'));
   await start.click();
 
   const proposal = section.getByTestId('ai-proposal');

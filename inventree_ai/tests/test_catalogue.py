@@ -499,6 +499,7 @@ class CatalogueInterfaceTests(CatalogueTestCase):
                 'part_duplicates',
                 'part_alternatives',
                 'stock_location',
+                'history_part',
             ],
         )
         views = {feature['key']: feature['view'] for feature in features}

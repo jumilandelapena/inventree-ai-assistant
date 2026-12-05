@@ -170,3 +170,42 @@ def test_doubts_name_what_the_text_does_not_say():
     ]
     # No price was read: nothing to doubt about it.
     assert matching.doubts(TEXT, quantity=500) == []
+
+
+ORDERED = [
+    matching.Ordered(1, 'ACM-M3', 1, 'Screw M3', mpn='SCR-0003', ipn='HW-001', quantity=100),
+    matching.Ordered(2, 'ACM-N3', 2, 'Nut M3', ipn='HW-002', quantity=50, received=50),
+    matching.Ordered(3, 'ACM-W3', 3, 'Washer M3', quantity=20, received=5),
+]
+
+
+def test_a_slip_line_is_found_by_code_number_or_exact_name():
+    by_code = matching.match_slip_line('acm m3', '', '', ORDERED)
+    assert (by_code.state, by_code.how, by_code.line.line_id) == (
+        matching.ON_ORDER,
+        'order code',
+        1,
+    )
+    assert matching.match_slip_line('', 'SCR-0003', '', ORDERED).how == 'manufacturer part number'
+    assert matching.match_slip_line('HW-001', '', '', ORDERED).how == 'internal part number'
+    by_name = matching.match_slip_line('', '', 'washer  m3', ORDERED)
+    assert (by_name.how, by_name.line.open) == ('name', 15)
+    assert matching.match_slip_line('ZZ-9', '', 'Screw', ORDERED).state == matching.NOT_ON_ORDER
+
+
+def test_a_line_that_is_received_in_full_is_still_found():
+    found = matching.match_slip_line('ACM-N3', '', '', ORDERED)
+    assert found.state == matching.ON_ORDER
+    assert found.line.open == 0
+
+
+def test_the_open_line_is_meant_when_an_item_is_on_the_order_twice():
+    twice = [
+        matching.Ordered(1, 'ACM-M3', 1, 'Screw M3', quantity=10, received=10),
+        matching.Ordered(2, 'ACM-M3', 1, 'Screw M3', quantity=10),
+    ]
+    assert matching.match_slip_line('ACM-M3', '', '', twice).line.line_id == 2
+    both_open = [twice[1], matching.Ordered(3, 'ACM-M3', 1, 'Screw M3', quantity=5)]
+    tie = matching.match_slip_line('ACM-M3', '', '', both_open)
+    assert tie.state == AMBIGUOUS
+    assert tie.rivals == ('line 2 (Screw M3)', 'line 3 (Screw M3)')

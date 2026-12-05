@@ -1,6 +1,6 @@
 # Sample files
 
-Five of the assistant's features read a file or a pasted text. These samples
+Six of the assistant's features read a file or a pasted text. These samples
 let you try them on the mock backend, with no API key. Everything in them is
 made up: the makers, the suppliers, the part numbers and the prices.
 
@@ -41,6 +41,28 @@ The other two order features need no file. Open a purchase order that is
 placed, a sales order in progress or a return order (for example `RMA-0002`)
 and use the panel there.
 
+## A packing slip
+
+The sample slip is for purchase order `PO0020` of the demo dataset, which
+is placed and has two open lines. The order has no destination there, so
+`seed_orders.py` (above) also sets it to `Factory/Storage Room A`.
+
+| File | Feature | What to do | What you get |
+| --- | --- | --- | --- |
+| `packing-slip.txt` | Receive from a packing slip | Open purchase order `PO0020`, its **AI Assistant** panel, paste the text under **Receive from a packing slip** and press **Read** | Two lines to receive (5 with batch `AU-2311`, and 20 of the 30 still open), and cable ties that were never ordered and are left out. The line the slip marks as back-ordered is not counted as delivered |
+
+Press **Reject** to leave the order as it is. **Approve and receive** books
+the 25 items into stock, which you can only undo by hand.
+
+The other operations features need no file:
+
+| Feature | Where | What the demo dataset gives you |
+| --- | --- | --- |
+| Checklist | A build order in production, such as `BO0026` | One step done, stock that is missing for two lines, and four steps to do |
+| History in words | Any part, stock item or order, such as `PO0020` | Who placed it, the quantities and the price that were changed, and a pause of several weeks |
+| This week | The **AI Advisor** page | The late orders of every kind (the demo dataset is years old), a returned item without a decision and a part below its minimum |
+| Draft a template | *Admin Center > Label Templates* or *Report Templates*, open a template, tab **Draft with AI** | Ask for "QR code on the left, the part name in bold, the IPN and the category below it" and look at the preview. Nothing is saved until you press save |
+
 ## Stock history for the AI Advisor page
 
 The InvenTree demo dataset has almost no stock movements in the last
@@ -80,6 +102,12 @@ Pasted text is read by rules too: table rows, lines such as "12 x Red
 Chair", and lines with "Qty:" in them. So the mock reads your own text as
 well, as long as it is that simple. It finds a reason for a returned item
 by keywords in the notes, such as "damaged" or "wrong".
+
+A template is drafted by rules as well: the mock looks for the fields
+your request names ("name", "IPN", "supplier", "total", "lines") and for
+"QR code" or "barcode", and builds a plain layout from them. It always
+writes a new template and does not change the one in the editor. With a
+Claude API key the request can be anything.
 
 ## Rebuilding
 

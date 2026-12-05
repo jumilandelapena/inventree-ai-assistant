@@ -196,3 +196,72 @@ def doubts(text: str, *, quantity: float, price: float = 0, codes: Sequence[str]
         f'"{entry}" is not in the text' for entry in codes if entry and not code_stated(entry, text)
     )
     return found
+
+
+# --- a packing slip against the lines of one purchase order ---------------------------
+
+ON_ORDER = 'on_order'  # a line of this order
+NOT_ON_ORDER = 'not_on_order'  # nothing on this order matches
+
+
+@dataclass(frozen=True)
+class Ordered:
+    """A line of a purchase order, as a delivery is checked against it."""
+
+    line_id: int
+    sku: str
+    part_id: int
+    part_name: str
+    mpn: str = ''
+    ipn: str = ''
+    quantity: float = 0
+    received: float = 0
+
+    @property
+    def open(self) -> float:
+        """What is still to come on this line."""
+        return max(self.quantity - self.received, 0)
+
+
+@dataclass(frozen=True)
+class SlipMatch:
+    """What one line of a packing slip was matched to."""
+
+    state: str
+    how: str = ''
+    line: Ordered | None = None
+    # Names of the lines, when several fit and none can be chosen.
+    rivals: tuple[str, ...] = ()
+
+
+def _slip_hits(lines: Sequence[Ordered], wanted: Iterable[str], field: str) -> list[Ordered]:
+    if field == 'name':
+        names = {words(text) for text in wanted} - {''}
+        return [line for line in lines if words(line.part_name) in names]
+    keys = {code(text) for text in wanted} - {''}
+    return [line for line in lines if code(getattr(line, field)) in keys]
+
+
+def match_slip_line(sku: str, mpn: str, description: str, lines: Sequence[Ordered]) -> SlipMatch:
+    """Find the line of the order that a line of a packing slip is about.
+
+    By the supplier's order code, then the manufacturer's number, then our own
+    part number, then the exact name. When the same item is on two lines of
+    the order, the one that is still open is meant. Two open ones cannot be
+    told apart, and the plugin does not guess.
+    """
+    steps = (
+        ('order code', _slip_hits(lines, [sku, mpn], 'sku')),
+        ('manufacturer part number', _slip_hits(lines, [mpn, sku], 'mpn')),
+        ('internal part number', _slip_hits(lines, [sku, mpn], 'ipn')),
+        ('name', _slip_hits(lines, [description, sku, mpn], 'name')),
+    )
+    for how, hits in steps:
+        if not hits:
+            continue
+        waiting = [line for line in hits if line.open > 0]
+        if len(waiting) > 1:
+            rivals = tuple(f'line {line.line_id} ({line.part_name})' for line in waiting[:3])
+            return SlipMatch(state=AMBIGUOUS, how=how, rivals=rivals)
+        return SlipMatch(state=ON_ORDER, how=how, line=(waiting or hits)[0])
+    return SlipMatch(state=NOT_ON_ORDER)

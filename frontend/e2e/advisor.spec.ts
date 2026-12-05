@@ -349,10 +349,7 @@ test('stock that does not add up', async ({ page }) => {
   await section.screenshot({ path: 'e2e/output/advisor-anomalies.png' });
 });
 
-test('a reader gets the advice but cannot order', async ({
-  page,
-  browser
-}) => {
+test('a reader gets the advice but cannot order', async ({ page, browser }) => {
   // The suggestions a purchaser got stay open for others to see.
   const purchaser = await browser.newContext();
   const theirs = await purchaser.newPage();

@@ -402,6 +402,61 @@ FACTS = {
         'order': {'description': 'Some units failed in the field'},
         'lines': [{'key': 'line-1', 'item': 'Widget', 'serial': '25', 'notes': 'Smoke came out'}],
     },
+    'build_checklist_notes': {
+        'build': {
+            'reference': 'BO0007',
+            'headline': '1 of 5 steps are done. Next: set the stock aside.',
+        },
+        'findings': [
+            {
+                'key': 'allocate',
+                'title': 'Set the stock aside',
+                'level': 'medium',
+                'codes': ['allocate_todo'],
+                'statement': '2 of 5 lines are not set aside in full. The stock is there.',
+            },
+        ],
+    },
+    'history_notes': {
+        'record': {
+            'kind': 'purchase order',
+            'headline': '3 entries since 2026-06-01, by 1 person.',
+        },
+        'findings': [
+            {
+                'key': 'dates',
+                'title': 'Dates were moved',
+                'level': 'high',
+                'codes': ['dates'],
+                'statement': 'The target date was changed twice, last on 2026-06-10 by sam.',
+            },
+        ],
+    },
+    'digest_notes': {
+        'week': {'headline': 'This week: 2 open orders are late.', 'days': 7},
+        'findings': [
+            {
+                'key': 'late-purchase',
+                'title': 'Late purchase orders',
+                'level': 'high',
+                'codes': ['late'],
+                'area': 'purchase',
+                'statement': '2 of 5 open purchase orders are past the target date.',
+            },
+        ],
+    },
+    'template_draft': {
+        'kind': 'label',
+        'record_type': 'part',
+        'record_label': 'Part',
+        'request': 'QR code with the name and the IPN',
+        'size': {'width_mm': 50.0, 'height_mm': 20.0},
+        'variables': [{'name': 'part', 'about': 'the part'}, {'name': 'qr_data', 'about': ''}],
+    },
+    'slip_read': {
+        'order': {'reference': 'PO0020', 'supplier': 'Acme'},
+        'text': 'Packing slip PS-9 from Acme\nYour order: PO0020\n10 x ACM-1 Blue widget (lot L7)',
+    },
 }
 
 

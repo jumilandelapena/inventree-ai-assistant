@@ -96,6 +96,7 @@ def _status_class(entity: str) -> Any:
     return {
         'purchase_order': status_codes.PurchaseOrderStatus,
         'sales_order': status_codes.SalesOrderStatus,
+        'return_order': status_codes.ReturnOrderStatus,
     }[entity]
 
 
@@ -124,6 +125,7 @@ def open_status_codes(entity: str) -> list[int]:
         groups = {
             'purchase_order': codes.PurchaseOrderStatusGroups,
             'sales_order': codes.SalesOrderStatusGroups,
+            'return_order': codes.ReturnOrderStatusGroups,
         }[entity]
         return list(groups.OPEN)
     except (ImportError, KeyError, AttributeError):
@@ -174,3 +176,23 @@ def currency_codes() -> list[str]:
     except Exception:
         # Without the list, a currency is passed on and InvenTree checks it.
         return []
+
+
+def build_status_name(value: Any) -> str:
+    """The name of a build order's status in lower case: "pending", "production"."""
+    try:
+        from build.status_codes import BuildStatus
+
+        return str(BuildStatus(int(value)).name).lower()
+    except (ImportError, ValueError, TypeError, AttributeError):
+        return ''
+
+
+def global_flag(key: str) -> bool:
+    """One of InvenTree's own yes-or-no settings. An unknown one counts as off."""
+    try:
+        from common.settings import get_global_setting
+
+        return bool(get_global_setting(key, False))
+    except Exception:
+        return False

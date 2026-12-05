@@ -613,11 +613,19 @@ class BuildRiskTests(AdviceTestCase):
         features = panels[0]['context']['features']
         self.assertEqual(
             [(f['key'], f['view'], f['can_run']) for f in features],
-            [('build_risk', 'advice', True)],
+            [
+                ('build_risk', 'advice', True),
+                ('build_checklist', 'advice', True),
+                ('history_build', 'advice', True),
+            ],
         )
         self.plugin.set_setting('FEATURE_BUILD_RISK', False)
-        self.assertEqual(self.plugin.get_ui_panels(self.request(), context), [])
+        left = self.plugin.get_ui_panels(self.request(), context)[0]['context']['features']
+        self.assertEqual([f['key'] for f in left], ['build_checklist', 'history_build'])
         self.start('build_risk', self.build.pk, expected_code=404)
+        for key in ('FEATURE_BUILD_CHECKLIST', 'FEATURE_HISTORY'):
+            self.plugin.set_setting(key, False)
+        self.assertEqual(self.plugin.get_ui_panels(self.request(), context), [])
         self.start('build_risk_all', expected_code=404)
 
 
@@ -755,7 +763,10 @@ class AdvisorPageTests(AdviceTestCase):
 
     def test_the_page_follows_rights_and_switches(self):
         self.assertIn('advisor', self.paths())
+        # Whoever may view one kind of order gets "This week", and so the page.
         self.only_roles('purchase_order.view')
+        self.assertIn('advisor', self.paths())
+        self.plugin.set_setting('FEATURE_DIGEST', False)
         self.assertNotIn('advisor', self.paths())
         self.only_roles('part.view', 'stock.view')
         self.assertIn('advisor', self.paths())

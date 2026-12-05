@@ -125,7 +125,9 @@ test('a report: bars to compare groups', async ({ page }) => {
   await login(page, ADMIN);
   const ask = await openAsk(page);
   await ask.getByTestId('ai-ask-mode').getByText('Report').click();
-  await ask.getByRole('button', { name: 'How many parts per category' }).click();
+  await ask
+    .getByRole('button', { name: 'How many parts per category' })
+    .click();
 
   const result = ask.getByTestId('ai-ask-result');
   const report = result.getByTestId('ai-report');
@@ -137,7 +139,9 @@ test('a report: bars to compare groups', async ({ page }) => {
   const bars = report.getByTestId('ai-chart-bar');
   await expect(bars.first()).toContainText('Mechanical/Fasteners');
   // The table under the chart holds every number, with the total.
-  await report.getByRole('button', { name: 'Show the numbers as a table' }).click();
+  await report
+    .getByRole('button', { name: 'Show the numbers as a table' })
+    .click();
   const table = report.getByTestId('ai-report-table');
   await expect(table).toBeVisible();
   await expect(table.getByTestId('ai-report-row')).toHaveCount(

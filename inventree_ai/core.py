@@ -7,7 +7,7 @@ from typing import Any
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from plugin import InvenTreePlugin
-from plugin.mixins import AppMixin, SettingsMixin, UrlsMixin, UserInterfaceMixin
+from plugin.mixins import AppMixin, ScheduleMixin, SettingsMixin, UrlsMixin, UserInterfaceMixin
 
 from . import PLUGIN_VERSION
 from .llm import gateway, pricing
@@ -21,7 +21,9 @@ def validate_price_table(value: Any) -> None:
         raise ValidationError(str(exc)) from exc
 
 
-class InvenTreeAI(AppMixin, SettingsMixin, UrlsMixin, UserInterfaceMixin, InvenTreePlugin):
+class InvenTreeAI(
+    AppMixin, ScheduleMixin, SettingsMixin, UrlsMixin, UserInterfaceMixin, InvenTreePlugin
+):
     """AI assistant for InvenTree, built on the Claude API."""
 
     TITLE = 'InvenTree AI Assistant'
@@ -41,6 +43,12 @@ class InvenTreeAI(AppMixin, SettingsMixin, UrlsMixin, UserInterfaceMixin, InvenT
 
     # Extra content on the plugin's page in the Admin Center (status and usage).
     ADMIN_SOURCE = 'Settings.js:RenderPluginSettings'
+
+    # Run by InvenTree's background worker. It needs the global setting "Enable
+    # schedule integration" to be on.
+    SCHEDULED_TASKS = {
+        'weekly_digest': {'func': 'inventree_ai.notify.send_weekly_digest', 'schedule': 'W'},
+    }
 
     SETTINGS = {
         'AI_ENABLED': {
@@ -235,6 +243,57 @@ class InvenTreeAI(AppMixin, SettingsMixin, UrlsMixin, UserInterfaceMixin, InvenT
             'validator': bool,
             'default': True,
         },
+        'FEATURE_RECEIVE': {
+            'name': 'Feature: receive from a packing slip',
+            'description': (
+                'Read the packing slip of a delivery on a placed purchase order and '
+                'suggest which lines to receive.'
+            ),
+            'validator': bool,
+            'default': True,
+        },
+        'FEATURE_BUILD_CHECKLIST': {
+            'name': 'Feature: build checklist',
+            'description': (
+                'Show what is left to do before a build order can be completed, on the build order.'
+            ),
+            'validator': bool,
+            'default': True,
+        },
+        'FEATURE_HISTORY': {
+            'name': 'Feature: history in words',
+            'description': (
+                'Tell the history of a part, a stock item, an order or a build order '
+                'from its audit log.'
+            ),
+            'validator': bool,
+            'default': True,
+        },
+        'FEATURE_DIGEST': {
+            'name': 'Feature: this week',
+            'description': (
+                'What is late, what is due and what waits for a decision, on the AI Advisor page.'
+            ),
+            'validator': bool,
+            'default': True,
+        },
+        'FEATURE_TEMPLATE_DRAFT': {
+            'name': 'Feature: draft a template',
+            'description': (
+                'Draft a label or report template from a request, in the template '
+                'editor. Staff only. The draft is checked, and you save it yourself.'
+            ),
+            'validator': bool,
+            'default': True,
+        },
+        'DIGEST_GROUP': {
+            'name': 'This week: group to notify',
+            'description': (
+                'Name of the user group that gets a notification with the digest once '
+                'a week. Empty means nobody. No model is called for it.'
+            ),
+            'default': '',
+        },
         'ADVICE_WINDOW_DAYS': {
             'name': 'Advice: days of use to look at',
             'description': 'The reorder advice works out the use per day over this many days.',
@@ -328,6 +387,27 @@ class InvenTreeAI(AppMixin, SettingsMixin, UrlsMixin, UserInterfaceMixin, InvenT
             }
         ]
 
+    def get_ui_template_editors(self, request: Any, context: dict, **kwargs: Any) -> list[dict]:
+        """Add the "Draft with AI" tab to InvenTree's editor for labels and reports."""
+        from . import features
+
+        feature = features.get('template_draft')
+        kind = {'labeltemplate': 'label', 'reporttemplate': 'report'}.get(
+            (context or {}).get('template_type') or ''
+        )
+        if not (kind and feature and feature.enabled() and feature.may_run(request.user)):
+            return []
+        return [
+            {
+                'key': 'inventree-ai-template',
+                'title': 'Draft with AI',
+                'description': 'Describe the template and get a draft to look at',
+                'icon': 'ti:sparkles:outline',
+                'source': self.plugin_static_file('TemplateEditor.js:getTemplateEditor'),
+                'context': {'kind': kind, 'feature': feature.info(True)},
+            }
+        ]
+
     # The plugin's own pages: path, title, the script that draws it, and the
     # features that live on it. A page shows when one of its features is on
     # and this user may use it.
@@ -338,7 +418,7 @@ class InvenTreeAI(AppMixin, SettingsMixin, UrlsMixin, UserInterfaceMixin, InvenT
             'advisor',
             'AI Advisor',
             'Advisor.js:RenderInvenTreeAIAdvisor',
-            ('reorder_advice', 'build_risk_all', 'stock_anomalies'),
+            ('ops_digest', 'reorder_advice', 'build_risk_all', 'stock_anomalies'),
         ),
     )
 

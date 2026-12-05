@@ -1,0 +1,12 @@
+Amazon Australia
+Packing slip PS-20-0611
+Date: 2026-12-04
+Your order: PO0020
+
+Order code     Description          Qty
+B0D2VKTYJD     XT90 5-Pack          5      Lot AU-2311
+B06ZY34369     XT90 10-Pack         20
+B0C5XJ4KQ2     XT60 2-Pack          4      back-ordered
+B09QX1VZ3M     Cable tie 200 mm     100
+
+Parcels: 1    Weight: 2.4 kg

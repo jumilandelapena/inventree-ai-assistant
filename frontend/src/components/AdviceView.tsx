@@ -63,10 +63,36 @@ const FEATURE_LABELS: Record<string, LevelLabels> = {
     low: 'For information'
   },
   supplier_quote: READING_LABELS,
-  customer_order: READING_LABELS
+  customer_order: READING_LABELS,
+  // A line of a packing slip: is it on the list of what to receive?
+  receive_items: {
+    high: 'Left out',
+    medium: 'Check',
+    low: 'To receive'
+  },
+  build_checklist: {
+    high: 'Blocked',
+    medium: 'To do',
+    low: 'Done'
+  },
+  ops_digest: {
+    high: 'Late',
+    medium: 'To do',
+    low: 'For information'
+  }
+};
+
+/** A point in the history of a record. Each record type has its own feature key. */
+const HISTORY_LABELS: LevelLabels = {
+  high: 'Stands out',
+  medium: 'Changed',
+  low: 'On record'
 };
 
 export function levelLabels(feature: string): LevelLabels {
+  if (feature.startsWith('history_')) {
+    return HISTORY_LABELS;
+  }
   return FEATURE_LABELS[feature] ?? DEFAULT_LABELS;
 }
 
