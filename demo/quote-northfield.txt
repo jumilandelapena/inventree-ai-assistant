@@ -1,0 +1,14 @@
+Northfield Components
+Quotation no: NQ-48377
+Date: 2026-11-28    Valid until: 2026-12-28
+Prices in USD
+
+Pos  Order code        Description               Qty     Unit price   Total
+1    NFC-R100-0402     Resistor 100R 0402 1%     10000   0.0031       31.00
+2    NFC-C100P-0402    Capacitor 100pF 0402      4000    0.0095       38.00
+3    NFC-PH2-254       PinHeader_1x02x2.54mm     300     0.0820       24.60
+4    NFC-LED-R0603     LED red 0603 20 mA        1000    0.0210       21.00
+
+Subtotal   114.60
+Shipping    12.00
+Total USD  126.60

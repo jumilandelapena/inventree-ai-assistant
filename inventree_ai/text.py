@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from typing import Any
 
 _SPACE = re.compile(r'\s+')
 
@@ -29,3 +30,13 @@ def join_keywords(keywords: list[str], limit: int) -> str:
             break
         kept.append(keyword)
     return ', '.join(kept)
+
+
+def money(value: Any, currency: str = '') -> str:
+    """A price as it is shown: two decimals at least, up to six when it has them.
+
+    A resistor at 0.0042 must not show as 0.00.
+    """
+    whole, _dot, fraction = f'{float(value):.6f}'.partition('.')
+    fraction = fraction.rstrip('0').ljust(2, '0')
+    return f'{whole}.{fraction} {currency}'.strip()

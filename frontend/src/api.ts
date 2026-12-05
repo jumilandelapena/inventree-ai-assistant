@@ -28,10 +28,15 @@ export type FeatureInfo = {
   can_run: boolean;
   enabled?: boolean;
   model_type?: string;
-  /** What the person gives first: nothing, a file attached to the record, or an upload. */
-  input?: '' | 'attachment' | 'upload';
+  /**
+   * What the person gives first: nothing, a file attached to the record, an
+   * upload, or pasted text (with `accept`: or an attached file instead).
+   */
+  input?: '' | 'attachment' | 'upload' | 'text';
   /** File types offered in the file picker, such as ".pdf". */
   accept?: string;
+  /** For pasted text: what to paste, shown in the empty field. */
+  hint?: string;
 };
 
 /** One line of a suggestion: what is there now and what is suggested. */
@@ -231,8 +236,10 @@ export type Advice = {
   /** Suggested purchase orders, as ids of suggestions. */
   proposals?: number[];
   can_order?: boolean;
-  /** For one build order: how serious it is as a whole. */
+  /** For one record: how serious it is as a whole. */
   level?: Level;
+  /** Facts about the whole, such as a quote's number and date. */
+  figures?: [string, string][];
 };
 
 export type ProposalStatus =
@@ -256,9 +263,15 @@ export type Proposal = {
   applied?: {
     import_session?: number;
     lines?: number;
-    /** A purchase order that approving created, and its reference. */
+    /** An order that approving created, and its reference. */
     purchase_order?: number;
+    sales_order?: number;
     reference?: string;
+    /** Supplier parts and new parts that approving created. */
+    supplier_parts?: number[];
+    parts?: number[];
+    /** How many lines of a return order got an outcome. */
+    decided?: number;
   } | null;
   status: ProposalStatus;
   error: string;

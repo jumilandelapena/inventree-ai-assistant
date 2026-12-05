@@ -15,12 +15,14 @@ from typing import Any
 DATASHEET_CAPACITOR = '307f3eb0ee8c9f02e9c5fd506bdae4f77b4db5734978d9354e7d4e962df809de'
 LABEL_CAPACITOR = '022dedac1cb877c889887acfa87068e8e313ab5fe83ead87329cedb749bcf131'
 LABEL_SWITCH = '11686f3753e65f682885795a2442b48feaea2d69e8cea54dade93d797d892210'
+QUOTE_NORTHFIELD = '439ff1298664b6c72761590d54c1cdedf1a26c7f8a17e9691d92c87a383a7e34'
 
 # Demo file name -> hash, for the test that keeps this table honest.
 DEMO_FILES = {
     'datasheet-capacitor.pdf': DATASHEET_CAPACITOR,
     'label-capacitor.jpg': LABEL_CAPACITOR,
     'label-switch.jpg': LABEL_SWITCH,
+    'quote-northfield.pdf': QUOTE_NORTHFIELD,
 }
 
 # Per parameter name: the value for a template that has units, the value for
@@ -73,3 +75,45 @@ LABELS: dict[str, dict[str, Any]] = {
         'notes': 'Lot 2609K21, date code 2638.',
     },
 }
+
+
+def _quote_line(
+    sku: str, mpn: str, description: str, quantity: float, unit_price: float
+) -> dict[str, Any]:
+    return {
+        'sku': sku,
+        'mpn': mpn,
+        'description': description,
+        'quantity': quantity,
+        'unit_price': unit_price,
+    }
+
+
+# What the sample quote says, as a careful reader would write it down.
+QUOTES: dict[str, dict[str, Any]] = {
+    QUOTE_NORTHFIELD: {
+        'is_quote': True,
+        'supplier_name': 'Northfield Components',
+        'quote_number': 'NQ-48213',
+        'quote_date': '2026-11-24',
+        'valid_until': '2026-12-24',
+        'currency': 'USD',
+        'lines': [
+            _quote_line('NFC-R100-0402', '', 'Thick film resistor 100R, 0402, 1 %', 5000, 0.0042),
+            _quote_line('NFC-R220-0402', '', 'Thick film resistor 220R, 0402, 1 %', 5000, 0.0042),
+            _quote_line('NFC-C100P-0402', '', 'Ceramic capacitor 100 pF, 0402, C0G', 2000, 0.011),
+            _quote_line(
+                'NFC-CAN-2561', 'MCP2561SN', 'High-speed CAN transceiver, SOIC-8', 250, 0.98
+            ),
+            _quote_line('NFC-TVS-5V0', 'OTV-5V0-600B', 'TVS diode 5 V, 600 W, SMB', 500, 0.145),
+        ],
+        'reasoning': (
+            'The quote has one table with five items. Subtotal, shipping and the '
+            'total were left out.'
+        ),
+        'confidence': 'high',
+    },
+}
+
+# No sample order comes as a PDF: the sample customer order is an email to paste.
+ORDERS: dict[str, dict[str, Any]] = {}

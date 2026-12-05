@@ -23,7 +23,17 @@ const CONFIDENCE_COLOR: Record<string, string> = {
 /** Kinds of suggestion where approving does something other than saving. */
 const APPROVE_LABEL: Record<string, string> = {
   'bom.import': 'Approve and open import',
-  'purchase_order.create': 'Approve and create draft order'
+  'purchase_order.create': 'Approve and create draft order',
+  'sales_order.create': 'Approve and create draft order',
+  'supplier_part.create': 'Approve and add supplier parts',
+  'return_order.triage': 'Approve and set outcomes'
+};
+
+/** What a person lacks when a suggestion is shown but cannot be approved. */
+const NEEDS: Record<string, string> = {
+  'purchase_order.create': 'add purchase orders',
+  'sales_order.create': 'add sales orders',
+  'supplier_part.create': 'add supplier parts'
 };
 
 /** Up to this many characters a value is a number or a code, not a text. */
@@ -216,8 +226,8 @@ export function ProposalCard({
           </Group>
         ) : (
           <Text size='sm' c='dimmed'>
-            {proposal.kind === 'purchase_order.create'
-              ? 'You need permission to add purchase orders to approve this.'
+            {NEEDS[proposal.kind]
+              ? `You need permission to ${NEEDS[proposal.kind]} to approve this.`
               : 'You need permission to edit this record to approve the suggestion.'}
           </Text>
         )}

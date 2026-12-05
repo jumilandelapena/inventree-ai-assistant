@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.6.0
+
+Orders: four features that read what suppliers and customers send, and
+say where an order stands.
+
+- Quote to purchase order, on the page of a supplier: paste the text of
+  a quote or pick an attached PDF. Every line is shown with the record
+  it was matched to and how. Lines the supplier already sells you go on
+  a suggested purchase order with the quoted prices, the quote's number
+  as the supplier reference, and the currency.
+- A line for something the supplier does not sell you yet is suggested
+  as a new supplier part first, for a part that is in the catalogue or
+  with a new part. Approve those, read the quote again, and its lines
+  are on the order.
+- Message to sales order, on the page of a customer: paste the email or
+  the order. Lines that name a part you sell go on a suggested sales
+  order, with the customer's reference, the date they want it by, and
+  the stock you have. What cannot be matched is left out and named.
+- The model only reads the document. Which record a line means is
+  decided by the plugin with exact rules: order code, manufacturer part
+  number, internal part number, exact name. A name that is only close
+  never goes on an order.
+- For pasted text, every quantity, price and code is looked up in the
+  text. A line with one that is not there is marked "Check".
+- The result warns when a quote names another company, has run out, or
+  is in a currency this InvenTree is not set up for.
+- Where it stands, on purchase orders, sales orders and return orders:
+  what is done, what is late and what is short. The points are worked
+  out by the plugin; the model writes the paragraph, under the same
+  number check as the advice.
+- Sort the returns, on an open return order: suggests an outcome for
+  each returned item from the notes of its line. A line that says
+  nothing gets no suggestion, and a line that was decided in the
+  meantime is not overwritten.
+- Approving creates draft orders, as the person who approved. Nothing is
+  placed or issued. Each kind of suggestion needs the right to add that
+  kind of record, and is only shown to people who may view it.
+- The panel has a new way to give input: pasted text, or instead a PDF
+  that is attached to the record.
+- Four new settings: a switch per feature.
+- New samples in `demo/`: a quote as PDF and as text, and a customer's
+  email. `demo/seed_orders.py` adds the made-up supplier they are from.
+- No database change. Run `invoke static` after upgrading.
+
 ## 0.5.0
 
 Advice: five features that tell you what needs attention.

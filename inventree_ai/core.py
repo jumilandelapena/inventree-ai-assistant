@@ -204,6 +204,37 @@ class InvenTreeAI(AppMixin, SettingsMixin, UrlsMixin, UserInterfaceMixin, InvenT
             'validator': bool,
             'default': True,
         },
+        'FEATURE_SUPPLIER_QUOTE': {
+            'name': 'Feature: quote to purchase order',
+            'description': (
+                'Read a quote on the page of a supplier and suggest a draft purchase order.'
+            ),
+            'validator': bool,
+            'default': True,
+        },
+        'FEATURE_CUSTOMER_ORDER': {
+            'name': 'Feature: message to sales order',
+            'description': (
+                'Read an order a customer sent, on the page of the customer, and suggest '
+                'a draft sales order.'
+            ),
+            'validator': bool,
+            'default': True,
+        },
+        'FEATURE_ORDER_STATUS': {
+            'name': 'Feature: where an order stands',
+            'description': (
+                'Explain where a purchase order, a sales order or a return order stands.'
+            ),
+            'validator': bool,
+            'default': True,
+        },
+        'FEATURE_RETURN_TRIAGE': {
+            'name': 'Feature: sort the returns',
+            'description': 'Suggest what to do with each item on a return order.',
+            'validator': bool,
+            'default': True,
+        },
         'ADVICE_WINDOW_DAYS': {
             'name': 'Advice: days of use to look at',
             'description': 'The reorder advice works out the use per day over this many days.',
@@ -274,8 +305,7 @@ class InvenTreeAI(AppMixin, SettingsMixin, UrlsMixin, UserInterfaceMixin, InvenT
                 'source': self.plugin_static_file('Panel.js:RenderInvenTreeAIPanel'),
                 'context': {
                     'features': [
-                        feature.info(compat.user_can(request.user, model, feature.permission))
-                        for feature in available
+                        feature.info(feature.may_run(request.user)) for feature in available
                     ]
                 },
             }

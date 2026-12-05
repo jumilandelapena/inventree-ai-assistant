@@ -482,3 +482,189 @@ class LocationPick(Out):
             "'low' when the facts say little."
         )
     )
+
+
+class QuoteLine(Out):
+    """One line of a supplier's quote."""
+
+    sku: str = Field(
+        description=(
+            "The supplier's own order code for the item, copied exactly. Empty "
+            'when the line has none.'
+        )
+    )
+    mpn: str = Field(
+        description=(
+            "The manufacturer's part number, copied exactly. Empty when the line "
+            'has none or when it is the same as the order code.'
+        )
+    )
+    description: str = Field(
+        description='What the line says the item is, in the words of the document.'
+    )
+    quantity: float = Field(
+        description='The quantity quoted, as a number. 0 when the line states none.'
+    )
+    unit_price: float = Field(
+        description=(
+            'The price of one unit, as a number without the currency. 0 when the '
+            'line states none. Never the line total.'
+        )
+    )
+
+
+class QuoteRead(Out):
+    """What a supplier's quote says (feature 17)."""
+
+    is_quote: bool = Field(
+        description=(
+            'False when the text is not a quote, an offer or a price list with '
+            'quantities from a supplier.'
+        )
+    )
+    supplier_name: str = Field(
+        description='The company that wrote the quote, as it names itself. Empty when not stated.'
+    )
+    quote_number: str = Field(
+        description="The supplier's number for this quote, copied exactly. Empty when not stated."
+    )
+    quote_date: str = Field(
+        description='The date of the quote as YYYY-MM-DD. Empty when not stated.'
+    )
+    valid_until: str = Field(
+        description='The last day the prices hold, as YYYY-MM-DD. Empty when not stated.'
+    )
+    currency: str = Field(
+        description=(
+            'The three-letter code of the currency of the prices, such as EUR or '
+            'USD. Empty when it cannot be told.'
+        )
+    )
+    lines: list[QuoteLine] = Field(
+        description=(
+            'One entry per item that is quoted, in the order of the document. No '
+            'totals, taxes, shipping or discounts.'
+        )
+    )
+    reasoning: str = Field(
+        description=(
+            'One or two sentences on what was read, and on anything that was unclear or left out.'
+        )
+    )
+    confidence: Confidence = Field(
+        description=(
+            "'high' when the lines come from a clear table, 'medium' when some "
+            "were read from running text, 'low' when the document is hard to read."
+        )
+    )
+
+
+class OrderLine(Out):
+    """One thing a customer asks for."""
+
+    item: str = Field(description='What the customer calls the item, in their own words.')
+    part_number: str = Field(
+        description=(
+            'A part number the customer gives for the item, copied exactly. Empty '
+            'when they give none.'
+        )
+    )
+    quantity: float = Field(
+        description='How many they ask for, as a number. 0 when they do not say.'
+    )
+    unit_price: float = Field(
+        description=(
+            'The price per unit the customer names, as a number without the '
+            'currency. 0 when they name none.'
+        )
+    )
+
+
+class OrderRead(Out):
+    """What a customer asks for in a message (feature 18)."""
+
+    is_order: bool = Field(
+        description=(
+            'False when the message does not ask to buy anything: a question, a '
+            'complaint, a request for a quote without quantities.'
+        )
+    )
+    customer_name: str = Field(
+        description='The company or person the message is from. Empty when not stated.'
+    )
+    customer_reference: str = Field(
+        description=(
+            "The customer's own number for this order, such as their purchase "
+            'order number, copied exactly. Empty when not stated.'
+        )
+    )
+    wanted_by: str = Field(
+        description=(
+            'The date the customer wants the goods by, as YYYY-MM-DD. Empty when '
+            'they name no date, or only a vague one such as "soon".'
+        )
+    )
+    currency: str = Field(
+        description='The three-letter code of the currency of the prices. Empty when none is named.'
+    )
+    lines: list[OrderLine] = Field(
+        description='One entry per item asked for, in the order of the message.'
+    )
+    reasoning: str = Field(
+        description=(
+            'One or two sentences on what was read, and on anything the customer left unclear.'
+        )
+    )
+    confidence: Confidence = Field(
+        description=(
+            "'high' when items and quantities are stated plainly, 'medium' when "
+            "some had to be worked out from the wording, 'low' when it is a guess."
+        )
+    )
+
+
+ReturnReason = Literal['defective', 'damaged', 'wrong_item', 'not_needed', 'unclear']
+ReturnOutcome = Literal['return', 'repair', 'replace', 'refund', 'reject', 'undecided']
+
+
+class ReturnVerdict(Out):
+    """Why one item came back, and what to do with it."""
+
+    key: str = Field(description='The key of the line, copied exactly from the lines list.')
+    reason: ReturnReason = Field(
+        description=(
+            "'defective' (it does not work), 'damaged' (broken in transport or "
+            "handling), 'wrong_item' (not what was ordered), 'not_needed' (the "
+            "customer changed their mind), 'unclear' (the notes do not say)."
+        )
+    )
+    outcome: ReturnOutcome = Field(
+        description=(
+            "What to do with the item: 'repair' it, 'replace' it, 'refund' the "
+            "customer, 'return' it to them as it is, 'reject' the claim, or "
+            "'undecided' when the notes are not enough to say."
+        )
+    )
+    reasoning: str = Field(
+        description=(
+            'One sentence, at most 200 characters, naming the words in the notes '
+            'that the verdict rests on.'
+        )
+    )
+
+
+class ReturnTriage(Out):
+    """A first sorting of the lines of a return order (feature 20)."""
+
+    lines: list[ReturnVerdict] = Field(
+        description='One entry per line, in the order of the lines list.'
+    )
+    summary: str = Field(
+        description='One or two sentences on the return as a whole, at most 300 characters.'
+    )
+    confidence: Confidence = Field(
+        description=(
+            "'high' when the notes state the reasons plainly, 'medium' when some "
+            "were worked out from the wording, 'low' when most lines are unclear."
+        )
+    )

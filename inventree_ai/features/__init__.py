@@ -24,6 +24,7 @@ VIEW_ADVICE = 'advice'  # findings with an explanation, nothing to approve
 INPUT_NONE = ''
 INPUT_ATTACHMENT = 'attachment'  # one of the files attached to the record
 INPUT_UPLOAD = 'upload'  # a file picked from their computer or phone
+INPUT_TEXT = 'text'  # text they paste, or (with ``accept``) a file attached to the record
 
 
 class FeatureError(Exception):
@@ -59,8 +60,10 @@ class Feature:
     # ValidationError.
     clean_params: Callable[[dict[str, Any], Any, Any], dict[str, Any]] | None = None
     # What the person gives before it can start: nothing, a file that is
-    # attached to the record, or a file they pick and upload.
+    # attached to the record, a file they pick and upload, or text they paste.
     input: str = INPUT_NONE
+    # For pasted text: what to paste, shown in the empty box.
+    hint: str = ''
     # Kind of upload it takes ('photo' or 'table'), when the input is an upload.
     upload: str = ''
     # File types offered in the picker, such as '.pdf'.
@@ -101,6 +104,7 @@ class Feature:
             'can_run': can_run,
             'input': self.input,
             'accept': self.accept,
+            'hint': self.hint,
         }
 
     def suits(self, instance: Any) -> bool:
@@ -113,6 +117,8 @@ def registry() -> dict[str, Feature]:
     from . import (
         bom_check,
         build_risk,
+        customer_order,
+        order_status,
         part_alternatives,
         part_bom_import,
         part_category,
@@ -123,10 +129,12 @@ def registry() -> dict[str, Feature]:
         part_photo,
         part_search,
         reorder_advice,
+        return_triage,
         stock_anomalies,
         stock_location,
         stock_question,
         stock_report,
+        supplier_quote,
     )
 
     found = (
@@ -147,6 +155,10 @@ def registry() -> dict[str, Feature]:
         build_risk.FEATURE_ALL,
         stock_anomalies.FEATURE,
         build_risk.FEATURE,
+        supplier_quote.FEATURE,
+        customer_order.FEATURE,
+        *order_status.FEATURES,
+        return_triage.FEATURE,
     )
     return {feature.key: feature for feature in found}
 

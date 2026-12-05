@@ -128,3 +128,49 @@ def open_status_codes(entity: str) -> list[int]:
         return list(groups.OPEN)
     except (ImportError, KeyError, AttributeError):
         return []
+
+
+def order_status_name(kind: str, value: Any) -> str:
+    """The name of an order's status in lower case: "pending", "in_progress".
+
+    ``kind`` is "purchase", "sales" or "return". An unknown number gives ''.
+    """
+    try:
+        from order import status_codes as codes
+
+        enum = {
+            'purchase': codes.PurchaseOrderStatus,
+            'sales': codes.SalesOrderStatus,
+            'return': codes.ReturnOrderStatus,
+        }[kind]
+        return str(enum(int(value)).name).lower()
+    except (ImportError, KeyError, ValueError, TypeError, AttributeError):
+        return ''
+
+
+def return_outcomes() -> dict[str, int]:
+    """What can be decided for a returned item, by name: "repair" -> its number.
+
+    The undecided state ("pending") is left out.
+    """
+    try:
+        from order.status_codes import ReturnOrderLineStatus
+
+        return {
+            item.name.lower(): int(item.value)
+            for item in ReturnOrderLineStatus
+            if item.name != 'PENDING'
+        }
+    except (ImportError, AttributeError):
+        return {}
+
+
+def currency_codes() -> list[str]:
+    """The currencies this InvenTree is set up to use."""
+    try:
+        from common.currency import currency_codes as codes
+
+        return [str(code) for code in codes()]
+    except Exception:
+        # Without the list, a currency is passed on and InvenTree checks it.
+        return []

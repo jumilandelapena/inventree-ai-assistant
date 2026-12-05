@@ -1,7 +1,8 @@
 import {
   checkPluginVersion,
   formatFileSize,
-  type InvenTreePluginContext
+  type InvenTreePluginContext,
+  ModelType
 } from '@inventreedb/ui';
 import {
   Alert,
@@ -14,7 +15,8 @@ import {
   Loader,
   Select,
   Stack,
-  Text
+  Text,
+  Textarea
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconSparkles } from '@tabler/icons-react';
@@ -38,9 +40,18 @@ import {
   uploadFile,
   waitForJob
 } from './api';
-import { AdviceView, levelLabels } from './components/AdviceView';
+import { AdviceView, levelLabels, RecordAnchor } from './components/AdviceView';
 import { MatchList } from './components/MatchList';
 import { ProposalCard } from './components/ProposalCard';
+
+/** A draft order that approving a suggestion created. */
+type Created = { model: ModelType; pk: number; reference: string };
+
+/** What a person lacks when a feature is shown but cannot be started. */
+const NEEDS: Record<string, string> = {
+  supplier_quote: 'You need permission to add purchase orders to start this.',
+  customer_order: 'You need permission to add sales orders to start this.'
+};
 
 /**
  * One feature on the record page: a button that starts it, what it found, and
@@ -68,6 +79,13 @@ function FeatureSection({
   const [attached, setAttached] = useState<AttachedFile[] | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
+  // For a feature that reads pasted text: the text, and the orders it led to.
+  const [pasted, setPasted] = useState('');
+  const [created, setCreated] = useState<Created[]>([]);
+  const readsText = feature.input === 'text';
+  // Text can be pasted, or a PDF that is attached to the record is read.
+  const picksFile =
+    feature.input === 'attachment' || (readsText && Boolean(feature.accept));
 
   // Polling stops when the panel is closed or another record is opened.
   const alive = useRef(true);
@@ -97,7 +115,7 @@ function FeatureSection({
   }, [context.api, modelType, modelId, feature.key]);
 
   const loadAttached = useCallback(async () => {
-    if (feature.input !== 'attachment') {
+    if (!picksFile) {
       return;
     }
     try {
@@ -109,11 +127,12 @@ function FeatureSection({
       );
       if (alive.current) {
         setAttached(found);
-        // The usual case is one data sheet: it is chosen right away.
+        // The usual case is one data sheet: it is chosen right away. Where
+        // text can be pasted too, a PDF is only read when it is picked.
         setChosen((now) =>
           found.some((item) => String(item.pk) === now)
             ? now
-            : found.length === 1
+            : found.length === 1 && !readsText
               ? String(found[0].pk)
               : null
         );
@@ -124,7 +143,7 @@ function FeatureSection({
         setError(errorMessage(err));
       }
     }
-  }, [context.api, modelType, modelId, feature.input, feature.accept]);
+  }, [context.api, modelType, modelId, picksFile, readsText, feature.accept]);
 
   useEffect(() => {
     setProposals([]);
@@ -134,6 +153,8 @@ function FeatureSection({
     setAttached(null);
     setChosen(null);
     setFile(null);
+    setPasted('');
+    setCreated([]);
     reload();
     loadAttached();
   }, [reload, loadAttached]);
@@ -146,7 +167,9 @@ function FeatureSection({
       ? chosen !== null
       : feature.input === 'upload'
         ? file !== null
-        : true;
+        : readsText
+          ? chosen !== null || pasted.trim() !== ''
+          : true;
 
   const suggest = useCallback(async () => {
     setWorking(true);
@@ -157,6 +180,11 @@ function FeatureSection({
       const params: Record<string, unknown> = {};
       if (feature.input === 'attachment') {
         params.attachment = Number(chosen);
+      } else if (readsText && chosen !== null) {
+        // A PDF that was picked is read instead of the text.
+        params.attachment = Number(chosen);
+      } else if (readsText) {
+        params.text = pasted;
       } else if (feature.input === 'upload' && file) {
         params.document = (await uploadFile(context.api, feature.key, file)).pk;
       }
@@ -192,8 +220,10 @@ function FeatureSection({
     feature.input,
     feature.view,
     modelId,
+    readsText,
     chosen,
     file,
+    pasted,
     reload
   ]);
 
@@ -208,8 +238,44 @@ function FeatureSection({
             proposal.pk,
             decision
           );
-          const session = done.applied?.import_session;
-          if (session && context.importer) {
+          const applied = done.applied ?? {};
+          const session = applied.import_session;
+          const order: Created | null = applied.purchase_order
+            ? {
+                model: ModelType.purchaseorder,
+                pk: applied.purchase_order,
+                reference: applied.reference ?? 'The purchase order'
+              }
+            : applied.sales_order
+              ? {
+                  model: ModelType.salesorder,
+                  pk: applied.sales_order,
+                  reference: applied.reference ?? 'The sales order'
+                }
+              : null;
+          if (order) {
+            if (alive.current) {
+              setCreated((before) => [...before, order]);
+            }
+            notifications.show({
+              title: 'Draft created',
+              message: `${order.reference} was created as a draft.`,
+              color: 'green'
+            });
+          } else if (proposal.kind === 'supplier_part.create') {
+            if (alive.current) {
+              // What was read before no longer holds: these lines can be ordered now.
+              setResult(null);
+              setNote(
+                'The supplier parts were added. Read the quote again to put their lines on the suggested order.'
+              );
+            }
+            notifications.show({
+              title: 'Saved',
+              message: 'The supplier parts were added.',
+              color: 'green'
+            });
+          } else if (session && context.importer) {
             // The lines are checked and imported on InvenTree's own screen.
             context.importer.open(session, {
               onClose: () => context.reloadInstance?.()
@@ -299,10 +365,39 @@ function FeatureSection({
             onChange={setFile}
           />
         )}
+        {feature.can_run && readsText && (
+          <Stack gap='xs'>
+            <Textarea
+              aria-label={`Text for ${feature.title.toLowerCase()}`}
+              placeholder={feature.hint || 'Paste the text here'}
+              autosize
+              minRows={4}
+              maxRows={12}
+              disabled={working || chosen !== null}
+              value={pasted}
+              onChange={(event) => setPasted(event.currentTarget.value)}
+            />
+            {attached && attached.length > 0 && (
+              <Select
+                aria-label='Attached PDF to read instead'
+                placeholder='Or read a PDF that is attached to this record'
+                clearable
+                disabled={working}
+                data={attached.map((item) => ({
+                  value: String(item.pk),
+                  label: `${item.name} (${formatFileSize(item.size)})`
+                }))}
+                value={chosen}
+                onChange={setChosen}
+                onDropdownOpen={loadAttached}
+              />
+            )}
+          </Stack>
+        )}
         {!feature.can_run && (
           <Text size='sm' c='dimmed'>
-            You can see suggestions here, but you need permission to edit this
-            record to start this.
+            {NEEDS[feature.key] ??
+              'You can see suggestions here, but you need permission to edit this record to start this.'}
           </Text>
         )}
         {error && (
@@ -313,6 +408,32 @@ function FeatureSection({
         {note && (
           <Alert color='blue' data-testid='ai-note'>
             {note}
+          </Alert>
+        )}
+        {created.length > 0 && (
+          <Alert
+            variant='light'
+            color='green'
+            title={
+              created.length === 1
+                ? 'Draft order created'
+                : 'Draft orders created'
+            }
+            data-testid='ai-created'
+          >
+            <Stack gap={2}>
+              {created.map((order) => (
+                <Text size='sm' key={`${order.model}-${order.pk}`}>
+                  <RecordAnchor context={context} link={order}>
+                    {order.reference}
+                  </RecordAnchor>{' '}
+                  is a draft. Open it to check the lines. Nothing is sent until
+                  you{' '}
+                  {order.model === ModelType.purchaseorder ? 'place' : 'issue'}{' '}
+                  it.
+                </Text>
+              ))}
+            </Stack>
           </Alert>
         )}
         {advice && (

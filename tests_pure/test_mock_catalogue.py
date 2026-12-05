@@ -378,6 +378,30 @@ FACTS = {
         'part': RESISTOR,
         'candidates': [{'id': 3, 'path': 'Factory/Shelf A', 'holds_this_part': 40}],
     },
+    'quote_read': {
+        'supplier': {'name': 'Acme'},
+        'text': 'Quote no: Q-17 from Acme\n10 x ACM-1 Blue widget @ 0.12',
+    },
+    'order_read': {
+        'customer': {'name': 'Zeta Labs'},
+        'text': 'Our PO 4411\n- 5 x Blue widget\n- 2 pcs Red widget (RW-2)',
+    },
+    'order_status_notes': {
+        'order': {'kind': 'purchase', 'headline': 'Placed 5 days ago.'},
+        'findings': [
+            {
+                'key': 'overdue-0',
+                'title': 'The order',
+                'level': 'high',
+                'codes': ['overdue'],
+                'statement': 'The target date 2026-06-01 passed 14 days ago.',
+            },
+        ],
+    },
+    'return_triage': {
+        'order': {'description': 'Some units failed in the field'},
+        'lines': [{'key': 'line-1', 'item': 'Widget', 'serial': '25', 'notes': 'Smoke came out'}],
+    },
 }
 
 

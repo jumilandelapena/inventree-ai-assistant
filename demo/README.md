@@ -1,8 +1,8 @@
 # Sample files
 
-Three of the assistant's features read a file. These samples let you try them
-on the mock backend, with no API key. Everything in them is made up: the
-makers, the part numbers and the prices.
+Five of the assistant's features read a file or a pasted text. These samples
+let you try them on the mock backend, with no API key. Everything in them is
+made up: the makers, the suppliers, the part numbers and the prices.
 
 | File | Feature | What to do | What you get |
 | --- | --- | --- | --- |
@@ -13,6 +13,33 @@ makers, the part numbers and the prices.
 
 Attach the data sheet to a part that is not a capacitor to see the assistant
 refuse it: the document is about another kind of part.
+
+## A quote and a customer's order
+
+The sample quotes are from a made-up supplier, Northfield Components.
+`seed_orders.py` adds it to the InvenTree demo dataset, with three supplier
+parts for parts that are already there. **Only for a demo database.** With
+the Docker setup of InvenTree:
+
+```bash
+docker compose exec -T inventree-server sh -c "cd src/backend/InvenTree && python manage.py shell" < demo/seed_orders.py
+```
+
+Running it again changes nothing.
+
+| File | Feature | What to do | What you get |
+| --- | --- | --- | --- |
+| `quote-northfield.txt` | Quote to purchase order | Open the supplier **Northfield Components**, its **AI Assistant** panel, paste the text and press **Read** | Four lines: two on a suggested purchase order with their prices, one for a part of the catalogue the supplier does not sell you yet, and one for a part that is new |
+| `quote-northfield.pdf` | Quote to purchase order | Attach it to the same supplier, pick it under the text field, press **Read** | Five lines: three on the order, one found by its manufacturer part number, one new |
+| `order-email.txt` | Message to sales order | Open the customer **Customer A**, its **AI Assistant** panel, paste the text and press **Read** | Three lines on a suggested sales order with the stock you have, and one that matches nothing and is left out |
+
+Approve the suggested supplier parts, press **Read** again, and every line
+of the quote is on the order. Approving an order creates a draft, which you
+can delete again.
+
+The other two order features need no file. Open a purchase order that is
+placed, a sales order in progress or a return order (for example `RMA-0002`)
+and use the panel there.
 
 ## Stock history for the AI Advisor page
 
@@ -49,14 +76,22 @@ says that it does not know the file. With a Claude API key, any file is read.
 A spreadsheet is plain text, so there the mock uses rules that work on any
 file: it looks for the first line with two or more known column titles.
 
+Pasted text is read by rules too: table rows, lines such as "12 x Red
+Chair", and lines with "Qty:" in them. So the mock reads your own text as
+well, as long as it is that simple. It finds a reason for a returned item
+by keywords in the notes, such as "damaged" or "wrong".
+
 ## Rebuilding
 
-`src/build.py` makes the PDF and the two labels again. It needs WeasyPrint and
+`src/build.py` makes the PDFs and the two labels again. It needs WeasyPrint and
 Pillow, which the InvenTree image has:
 
 ```bash
 python demo/src/build.py
 ```
+
+Name a file to make only that one, such as
+`python demo/src/build.py quote-northfield.pdf`.
 
 A rebuilt file has a new hash. Update it in `inventree_ai/llm/fixtures.py`;
 the test `tests_pure/test_documents.py` fails until the two agree.

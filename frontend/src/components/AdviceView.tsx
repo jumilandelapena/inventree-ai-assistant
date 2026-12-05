@@ -40,6 +40,13 @@ const BUILD_LABELS: LevelLabels = {
   low: 'Not set aside'
 };
 
+/** A line of a document that was read: is it on the suggested order? */
+const READING_LABELS: LevelLabels = {
+  high: 'Needs action',
+  medium: 'Check',
+  low: 'On the order'
+};
+
 /** What the levels mean in each feature, by its key. */
 const FEATURE_LABELS: Record<string, LevelLabels> = {
   reorder_advice: {
@@ -54,7 +61,9 @@ const FEATURE_LABELS: Record<string, LevelLabels> = {
     high: 'Stops a build',
     medium: 'Worth a check',
     low: 'For information'
-  }
+  },
+  supplier_quote: READING_LABELS,
+  customer_order: READING_LABELS
 };
 
 export function levelLabels(feature: string): LevelLabels {
@@ -67,8 +76,29 @@ const LEVEL_COLOR: Record<Level, string> = {
   low: 'gray'
 };
 
+/** Label and value pairs in a row, such as the numbers of a finding. */
+function Figures({
+  figures,
+  testId
+}: Readonly<{ figures: [string, string][]; testId: string }>) {
+  return (
+    <Group gap='lg' data-testid={testId}>
+      {figures.map(([label, value]) => (
+        <Stack gap={0} key={label}>
+          <Text size='xs' c='dimmed'>
+            {label}
+          </Text>
+          <Text size='sm' fw={500}>
+            {value}
+          </Text>
+        </Stack>
+      ))}
+    </Group>
+  );
+}
+
 /** The name of a record as a link to its page (Ctrl+click opens a new tab). */
-function RecordAnchor({
+export function RecordAnchor({
   context,
   link,
   children
@@ -179,18 +209,7 @@ function FindingCard({
           {finding.reason}
         </Text>
         {finding.figures.length > 0 && (
-          <Group gap='lg' data-testid='ai-finding-figures'>
-            {finding.figures.map(([label, value]) => (
-              <Stack gap={0} key={label}>
-                <Text size='xs' c='dimmed'>
-                  {label}
-                </Text>
-                <Text size='sm' fw={500}>
-                  {value}
-                </Text>
-              </Stack>
-            ))}
-          </Group>
+          <Figures figures={finding.figures} testId='ai-finding-figures' />
         )}
         {finding.items.length > 0 && (
           <Stack gap={2}>
@@ -296,6 +315,9 @@ export function AdviceView({
           {advice.headline}
         </Text>
       </Group>
+      {advice.figures && advice.figures.length > 0 && (
+        <Figures figures={advice.figures} testId='ai-advice-figures' />
+      )}
       {advice.summary && (
         <Alert
           variant='light'
