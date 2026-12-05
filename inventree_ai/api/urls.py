@@ -15,4 +15,6 @@ urlpatterns = [
     ),
     path('proposals/<int:pk>/reject/', views.ProposalRejectView.as_view(), name='proposal-reject'),
     path('usage/', views.UsageView.as_view(), name='usage'),
+    path('chat/', views.ChatListView.as_view(), name='chat-list'),
+    path('chat/<int:pk>/', views.ChatDetailView.as_view(), name='chat-detail'),
 ]

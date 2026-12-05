@@ -238,6 +238,87 @@ class AIEmbedding(PluginModel):
         return f'{self.model_type} {self.model_id}'
 
 
+class AIChatSession(PluginModel):
+    """One conversation of one person with the assistant.
+
+    A conversation belongs to the person who started it. Nobody else is shown
+    it by the plugin, and it goes when that person's account goes.
+    """
+
+    class Meta:
+        """Model options."""
+
+        app_label = APP_LABEL
+        verbose_name = _('AI conversation')
+        verbose_name_plural = _('AI conversations')
+        ordering = ['-updated']
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='+',
+        verbose_name=_('Owner'),
+    )
+    # The start of the first message, to tell conversations apart in a list.
+    title = models.CharField(max_length=120, blank=True)
+    created = models.DateTimeField(auto_now_add=True)
+    updated = models.DateTimeField(auto_now=True, db_index=True)
+
+    def __str__(self) -> str:
+        """Short label for the admin. It does not show what was said."""
+        return f'Conversation #{self.pk}'
+
+    @classmethod
+    def check_user_permission(cls, user: Any, permission: str) -> bool:
+        """Conversations are private: only the plugin's own API hands them out."""
+        return False
+
+
+class AIChatMessage(PluginModel):
+    """One message of a conversation: what the person wrote, or what the assistant answered."""
+
+    class Role(models.TextChoices):
+        """Who wrote the message."""
+
+        USER = 'user', _('Person')
+        ASSISTANT = 'assistant', _('Assistant')
+
+    class Meta:
+        """Model options."""
+
+        app_label = APP_LABEL
+        verbose_name = _('AI chat message')
+        verbose_name_plural = _('AI chat messages')
+        ordering = ['pk']
+
+    session = models.ForeignKey(AIChatSession, on_delete=models.CASCADE, related_name='messages')
+    role = models.CharField(max_length=10, choices=Role.choices)
+    text = models.TextField(blank=True)
+    # What the assistant looked up for this answer, in order:
+    # [{"tool": ..., "label": ..., "ok": ..., "summary": ...}, ...].
+    steps = models.JSONField(default=list, blank=True)
+    # Ids of the suggestions (AIProposal) it made in this answer.
+    proposals = models.JSONField(default=list, blank=True)
+    # Why an answer is not a full one: '' for a full answer, else a short code
+    # such as "steps", "budget" or "error".
+    stopped = models.CharField(max_length=20, blank=True)
+    job = models.ForeignKey(
+        AIJob, null=True, blank=True, on_delete=models.SET_NULL, related_name='+'
+    )
+    backend = models.CharField(max_length=20, blank=True)
+    llm_model = models.CharField(max_length=100, blank=True, verbose_name=_('Model'))
+    created = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self) -> str:
+        """Short label for the admin. It does not show what was said."""
+        return f'{self.role} message #{self.pk}'
+
+    @classmethod
+    def check_user_permission(cls, user: Any, permission: str) -> bool:
+        """Messages are private: only the plugin's own API hands them out."""
+        return False
+
+
 def upload_path(instance: Any, filename: str) -> str:
     """Where an uploaded file is stored.
 

@@ -1,5 +1,56 @@
 # Changelog
 
+## 0.8.0
+
+Agent: a chat with the assistant, on a page of its own. It is the last of
+the 26 planned features.
+
+- AI Chat, a new page in the top bar: ask about parts, stock and orders
+  in a conversation. The assistant looks the answer up with tools, and
+  under each answer you can open what it looked at.
+- Nine tools look things up: find a part, read a part (stock by
+  location, what is set aside and on order, suppliers), find a supplier,
+  customer, category or location by name, list records, count records,
+  where an order stands, the history of a record, what to order, and the
+  week. They reuse what the other features are built on. The model writes
+  no query and does no sums.
+- Two tools prepare a change and write nothing: a change to a part
+  (description, keywords, category, default location) and a draft
+  purchase order with one supplier. The suggestion appears as a card
+  under the answer and is approved or rejected there, like every other
+  suggestion. A quantity is turned into whole packs of the supplier.
+- Every tool checks the rights of the person who asks. A tool that person
+  may not use is not offered to the model, and is refused when it is
+  named anyway. Someone who may view parts but not stock gets the part
+  and no stock level.
+- Conversations are kept so that they can be read again and continued.
+  They belong to the person who started them: nobody else can list, open,
+  continue or delete them. They are deleted 30 days after the last
+  message, and their owner can delete them at once.
+- What was said is stored with the conversation and nowhere else. The
+  job that answers a message keeps ids, not text, so deleting a
+  conversation deletes its text.
+- With a new message, the last twelve messages go along as text. What was
+  looked up for them does not: the assistant looks again, so an old stock
+  level is never repeated as if it were current.
+- Limits: eight calls of the model and three suggestions for one answer,
+  8,000 characters for the result of a tool, 2,000 characters for a
+  message, 30 questions in one conversation. The monthly budget is
+  checked before every further call of the model.
+- An answer that ran out of steps, was cut off, was declined or hit the
+  budget says so and still shows what was looked at. An error of the API
+  becomes the answer to that message, and the question is kept.
+- On the Claude backend the loop is the tool runner of the `anthropic`
+  SDK, inside InvenTree's worker. What a tool returns goes to the model
+  marked as data, like every other text from the inventory.
+- With no API key the chat works too: a message is read by rules and
+  answered by a script that calls the same tools, so the steps, the cards
+  and the permission checks are the real ones.
+- Three new settings: *Feature: chat*, *Chat: prepare suggestions* (off:
+  the assistant only answers) and *Chat: days to keep a conversation*.
+- Two new tables, `AIChatSession` and `AIChatMessage` (migration 0004).
+  Run `invoke migrate` after the update.
+
 ## 0.7.0
 
 Operations: five features for the daily work on orders, builds and

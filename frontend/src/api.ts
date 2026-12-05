@@ -341,6 +341,47 @@ export type Job = {
   proposals: Proposal[];
 };
 
+/** One thing the assistant looked up, or prepared, to answer a message. */
+export type ChatStep = {
+  tool: string;
+  /** What it did, in words: "Read part 605". */
+  label: string;
+  ok: boolean;
+  /** What came back, in one sentence. */
+  summary: string;
+};
+
+/** A message of a conversation, with its suggestions as they stand now. */
+export type ChatMessage = {
+  pk: number;
+  role: 'user' | 'assistant';
+  text: string;
+  steps: ChatStep[];
+  proposals: Proposal[];
+  /** Why an answer ended early: "steps", "budget", "refused", "cut" or "error". */
+  stopped: string;
+  backend: string;
+  created: string | null;
+};
+
+/** A conversation in the list. */
+export type ChatSummary = {
+  pk: number;
+  title: string;
+  updated: string;
+  messages: number;
+};
+
+/** A conversation with its messages. */
+export type ChatSession = {
+  pk: number;
+  title: string;
+  updated: string;
+  messages: ChatMessage[];
+  /** True when it is long enough: a new one has to be started. */
+  full: boolean;
+};
+
 export type Status = {
   enabled: boolean;
   version: string;
@@ -501,6 +542,31 @@ export async function waitForJob(
     current = (await api.get(`${BASE}jobs/${job.pk}/`)).data;
   }
   return current;
+}
+
+/**
+ * The conversation a finished chat job wrote into. The job holds ids only:
+ * what was said is read from the conversation, and is stored nowhere else.
+ */
+export function chatOfJob(job: Job): number | null {
+  const result = job.result as unknown as { session?: number } | null;
+  return job.status === 'done' && result?.session ? result.session : null;
+}
+
+/** The conversations of the person who is signed in, the latest first. */
+export async function listChats(api: AxiosInstance): Promise<ChatSummary[]> {
+  return (await api.get(`${BASE}chat/`)).data;
+}
+
+export async function getChat(
+  api: AxiosInstance,
+  id: number
+): Promise<ChatSession> {
+  return (await api.get(`${BASE}chat/${id}/`)).data;
+}
+
+export async function deleteChat(api: AxiosInstance, id: number) {
+  await api.delete(`${BASE}chat/${id}/`);
 }
 
 export async function listProposals(

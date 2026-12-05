@@ -23,7 +23,7 @@ from .. import (
     records,
     usage,
 )
-from ..models import AIJob, AIProposal
+from ..models import AIChatSession, AIJob, AIProposal
 from .serializers import (
     ApproveSerializer,
     JobCreateSerializer,
@@ -204,3 +204,85 @@ class UsageView(AIView):
         if not request.user.is_staff:
             raise PermissionDenied('Only staff can see usage and cost.')
         return Response(usage.summary())
+
+
+class ChatView(AIView):
+    """Base of the conversation views: the chat must be on, and this person may use it."""
+
+    def initial(self, request: Request, *args: Any, **kwargs: Any) -> None:
+        """Run the usual checks, then the switch and the rights of the chat."""
+        super().initial(request, *args, **kwargs)
+        feature = jobs.get_enabled_feature('chat')
+        if not feature.may_run(request.user):
+            raise PermissionDenied('You do not have permission to use the chat.')
+
+    def own(self, request: Request, pk: int) -> AIChatSession:
+        """The conversation, when it is this person's. Otherwise it is not said to exist."""
+        from ..features import chat
+
+        session = chat.session_of(request.user, pk)
+        if session is None:
+            raise NotFound('No such conversation.')
+        return session
+
+
+class ChatListView(ChatView):
+    """The conversations of the person who asks. Nobody sees those of somebody else."""
+
+    def get(self, request: Request) -> Response:
+        """The latest conversations, with their titles."""
+        from django.db.models import Count
+
+        from ..features import chat
+
+        found = chat.sessions_of(request.user).annotate(size=Count('messages'))
+        return Response(
+            [
+                {
+                    'pk': session.pk,
+                    'title': session.title,
+                    'updated': session.updated.isoformat(),
+                    'messages': session.size,
+                }
+                for session in found[: chat.SESSIONS_LISTED]
+            ]
+        )
+
+
+class ChatDetailView(ChatView):
+    """One conversation: read it again, or delete it."""
+
+    def get(self, request: Request, pk: int) -> Response:
+        """The messages, each with the suggestions it made as they stand now."""
+        from ..features import chat
+
+        session = self.own(request, pk)
+        messages = list(session.messages.all())
+        wanted = {pk for message in messages for pk in message.proposals or []}
+        hidden = proposals.hidden_kinds(request.user)
+        shown = {
+            proposal.pk: ProposalSerializer(proposal, context={'request': request}).data
+            for proposal in AIProposal.objects.filter(pk__in=wanted)
+            .exclude(kind__in=hidden)
+            .select_related('created_by', 'decided_by')
+        }
+        rows = []
+        for message in messages:
+            row = chat.message_data(message)
+            row['proposals'] = [shown[pk] for pk in message.proposals or [] if pk in shown]
+            rows.append(row)
+        asked = sum(1 for message in messages if message.role == chat.Role.USER)
+        return Response(
+            {
+                'pk': session.pk,
+                'title': session.title,
+                'updated': session.updated.isoformat(),
+                'messages': rows,
+                'full': asked >= chat.MAX_QUESTIONS,
+            }
+        )
+
+    def delete(self, request: Request, pk: int) -> Response:
+        """Delete the conversation and its messages. Suggestions it made stay."""
+        self.own(request, pk).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)

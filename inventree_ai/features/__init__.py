@@ -118,6 +118,7 @@ def registry() -> dict[str, Feature]:
         bom_check,
         build_checklist,
         build_risk,
+        chat,
         customer_order,
         history,
         ops_digest,
@@ -169,6 +170,7 @@ def registry() -> dict[str, Feature]:
         return_triage.FEATURE,
         *history.FEATURES,
         template_draft.FEATURE,
+        chat.FEATURE,
     )
     return {feature.key: feature for feature in found}
 

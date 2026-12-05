@@ -286,6 +286,33 @@ class InvenTreeAI(
             'validator': bool,
             'default': True,
         },
+        'FEATURE_CHAT': {
+            'name': 'Feature: chat',
+            'description': (
+                'A conversation with the assistant on the AI Chat page. It looks things '
+                'up with the rights of the person who asks.'
+            ),
+            'validator': bool,
+            'default': True,
+        },
+        'CHAT_PROPOSALS': {
+            'name': 'Chat: prepare suggestions',
+            'description': (
+                'Let the assistant prepare changes in a conversation, such as a draft '
+                'purchase order. A person still approves each one. Off: it only answers.'
+            ),
+            'validator': bool,
+            'default': True,
+        },
+        'CHAT_KEEP_DAYS': {
+            'name': 'Chat: days to keep a conversation',
+            'description': (
+                'A conversation nobody wrote in for this many days is deleted. 0 keeps '
+                'conversations until their owner deletes them.'
+            ),
+            'validator': int,
+            'default': 30,
+        },
         'DIGEST_GROUP': {
             'name': 'This week: group to notify',
             'description': (
@@ -420,6 +447,7 @@ class InvenTreeAI(
             'Advisor.js:RenderInvenTreeAIAdvisor',
             ('ops_digest', 'reorder_advice', 'build_risk_all', 'stock_anomalies'),
         ),
+        ('chat', 'AI Chat', 'Chat.js:RenderInvenTreeAIChat', ('chat',)),
     )
 
     def _pages(self, request: Any) -> list[tuple[str, str, str]]:
@@ -448,7 +476,7 @@ class InvenTreeAI(
         ]
 
     def get_ui_routes(self, request: Any, context: dict, **kwargs: Any) -> list[dict]:
-        """The pages, at /web/plugin/inventree-ai/search, .../ask and .../advisor."""
+        """The pages, at /web/plugin/inventree-ai/search, .../ask, .../advisor and .../chat."""
         return [
             {
                 'key': f'inventree-ai-{path}',

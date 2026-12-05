@@ -809,9 +809,9 @@ class AskPageTests(QuestionTestCase):
 
     def paths(self):
         routes = self.plugin.get_ui_routes(self.request(), {})
-        # The AI Advisor page has its own tests.
+        # The AI Advisor page and the AI Chat page have their own tests.
         found = [route['options']['path'] for route in routes]
-        return [path for path in found if path != 'advisor']
+        return [path for path in found if path not in ('advisor', 'chat')]
 
     def test_the_page_and_its_place_in_the_navigation(self):
         self.assertEqual(self.paths(), ['search', 'ask'])
