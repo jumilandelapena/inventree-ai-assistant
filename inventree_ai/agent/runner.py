@@ -177,6 +177,12 @@ def _claude(
             cache_control={'type': 'ephemeral'},
             betas=[gateway.FALLBACK_BETA],
             fallbacks='default',
+            # By default the SDK keeps the loop as a "message thread" on the
+            # API's side for up to an hour and sends only what is new. Here
+            # every call carries the whole of this one answer instead: nothing
+            # about the inventory is held there between calls, and every call
+            # has the instructions and the tools with it.
+            thread=False,
         )
         for response in runner:
             last = response

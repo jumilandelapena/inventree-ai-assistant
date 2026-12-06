@@ -1,0 +1,149 @@
+# InvenTree with its demo dataset and the AI Assistant plugin, to try it out.
+#
+# Adapted from InvenTree's own docker-compose.yml (contrib/container, MIT
+# licence). Differences: everything is kept in Docker volumes, the web page is
+# on port 8080, and the plugin is installed from plugins.txt and active from
+# the start. Not for production: see the "Install" section of the README.
+#
+# Three things can be set, in your shell or in a file named ".env" next to
+# this one (git ignores it):
+#   ANTHROPIC_API_KEY  a Claude API key. Without one the built-in mock answers:
+#                      free, offline, the same answers every time.
+#   TRY_PORT           the port of the web page, when 8080 is taken.
+#   INVENTREE_TAG      the InvenTree version. 1.7.5 is the one this release
+#                      was recorded on. "stable" works as well.
+
+name: inventree-ai-try
+
+x-inventree: &inventree
+    image: inventree/inventree:${INVENTREE_TAG:-1.7.5}
+    env_file:
+        - inventree.env
+    environment:
+        INVENTREE_SITE_URL: http://localhost:${TRY_PORT:-8080}
+        ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    volumes:
+        - data:/home/inventree/data
+        - ./plugins.txt:/home/inventree/data/plugins.txt
+    restart: unless-stopped
+
+services:
+    inventree-db:
+        image: postgres:17
+        expose:
+            - 5432/tcp
+        environment:
+            PGDATA: /var/lib/postgresql/data/pgdb
+            POSTGRES_USER: pguser
+            POSTGRES_PASSWORD: pgpassword
+            POSTGRES_DB: inventree
+        volumes:
+            - pgdata:/var/lib/postgresql/data/
+        healthcheck:
+            test: ['CMD-SHELL', 'pg_isready -U pguser -d inventree']
+            interval: 15s
+            timeout: 5s
+            retries: 10
+            start_period: 20s
+        restart: unless-stopped
+
+    inventree-cache:
+        image: redis:7-alpine
+        command: redis-server --save "" --appendonly no
+        expose:
+            - 6379
+        healthcheck:
+            test: ['CMD', 'redis-cli', 'ping']
+            interval: 15s
+            timeout: 5s
+            retries: 10
+            start_period: 10s
+        restart: unless-stopped
+
+    inventree-server:
+        <<: *inventree
+        # The image starts gunicorn through a script that is tied to the
+        # system Python, which does not see plugins installed in the
+        # environment named by INVENTREE_PY_ENV. Started as a module, gunicorn
+        # runs on the Python of that environment. The doubled dollar signs
+        # leave the variables for the shell inside the container.
+        command: sh -c "exec python -m gunicorn -c ./gunicorn.conf.py InvenTree.wsgi -b $${INVENTREE_WEB_ADDR}:$${INVENTREE_WEB_PORT} --chdir $${INVENTREE_BACKEND_DIR}/InvenTree"
+        expose:
+            - 8000
+        depends_on:
+            inventree-db:
+                condition: service_healthy
+            inventree-cache:
+                condition: service_healthy
+        healthcheck:
+            test: ['CMD-SHELL', 'invoke server-health --address "http://localhost:8000"']
+            interval: 20s
+            timeout: 5s
+            retries: 10
+            start_period: 60s
+
+    inventree-worker:
+        <<: *inventree
+        command: invoke worker
+        depends_on:
+            inventree-server:
+                condition: service_healthy
+        healthcheck:
+            test: ['CMD-SHELL', 'invoke worker-health']
+            interval: 60s
+            timeout: 10s
+            retries: 3
+            start_period: 180s
+
+    # Run once, before the first start: "docker compose run --rm setup".
+    # It makes the database, installs the plugin, loads InvenTree's demo
+    # dataset, copies the plugin's interface files, and adds the records that
+    # the sample files in demo/ are about. It takes about ten minutes.
+    setup:
+        <<: *inventree
+        profiles: [setup]
+        restart: 'no'
+        depends_on:
+            inventree-db:
+                condition: service_healthy
+            inventree-cache:
+                condition: service_healthy
+        volumes:
+            - data:/home/inventree/data
+            - ./plugins.txt:/home/inventree/data/plugins.txt
+            - ../demo:/home/inventree/demo:ro
+        command:
+            - sh
+            - -c
+            - |
+                set -e
+                invoke update
+                invoke dev.setup-test -i
+                cd src/backend/InvenTree
+                # InvenTree notes a plugin in its database when the server
+                # first starts. Loading the demo dataset emptied that table,
+                # and "invoke static" skips a plugin that is not in it.
+                python manage.py shell -c "from plugin.models import PluginConfig; PluginConfig.objects.get_or_create(key='inventree-ai', defaults={'name': 'InvenTreeAI', 'active': True})"
+                (cd /home/inventree && invoke static)
+                python manage.py shell < /home/inventree/demo/seed_orders.py
+                python manage.py shell < /home/inventree/demo/seed_history.py
+                echo "Ready. Start it with: docker compose up -d"
+
+    inventree-proxy:
+        image: caddy:alpine
+        depends_on:
+            inventree-server:
+                condition: service_healthy
+        ports:
+            - ${TRY_PORT:-8080}:8080
+        volumes:
+            - ./Caddyfile:/etc/caddy/Caddyfile:ro
+            - data:/data-inventree:ro
+        restart: unless-stopped
+
+volumes:
+    # The database.
+    pgdata:
+    # InvenTree's files: uploads, the static files of the interface, and the
+    # Python environment the plugin is installed in.
+    data:

@@ -19,6 +19,18 @@ MODEL_TYPES: dict[str, tuple[str, str]] = {
     'supplierpart': ('company', 'SupplierPart'),
 }
 
+# The same types in words, for a person to read.
+NAMES: dict[str, str] = {
+    'part': 'part',
+    'stockitem': 'stock item',
+    'purchaseorder': 'purchase order',
+    'salesorder': 'sales order',
+    'returnorder': 'return order',
+    'build': 'build order',
+    'company': 'company',
+    'supplierpart': 'supplier part',
+}
+
 
 def model_class(model_type: str) -> Any:
     """The Django model for a short type name. Unknown names are a 404."""

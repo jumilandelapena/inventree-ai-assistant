@@ -1,0 +1,26 @@
+# The web server in front of InvenTree, for the try-it stack: it hands out
+# the static files and uploads, and passes everything else on.
+:8080 {
+	encode gzip
+
+	request_body {
+		max_size 100MB
+	}
+
+	handle_path /static/* {
+		root * /data-inventree/static
+		file_server
+	}
+
+	handle_path /media/* {
+		root * /data-inventree/media
+		file_server
+		header Content-Disposition attachment
+		# Only somebody who is signed in gets an uploaded file.
+		forward_auth {$INVENTREE_SERVER:"http://inventree-server:8000"} {
+			uri /auth/
+		}
+	}
+
+	reverse_proxy {$INVENTREE_SERVER:"http://inventree-server:8000"}
+}

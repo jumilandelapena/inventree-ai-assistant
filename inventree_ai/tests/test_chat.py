@@ -799,6 +799,8 @@ class ClaudeAnswerTests(ChatTestCase):
             self.assertNotIn(banned, request)
         self.assertIn(gateway.FALLBACK_BETA, claude.headers[0]['anthropic-beta'])
         self.assertEqual(request['fallbacks'], 'default')
+        # No message thread: the API keeps nothing of the loop between calls.
+        self.assertNotIn('thread', request)
         # The fixed instructions come first, then what changes from day to day.
         system = (
             request['system']
