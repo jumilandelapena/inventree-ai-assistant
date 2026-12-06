@@ -11,6 +11,11 @@ interface. It is built on the [Claude API](https://platform.claude.com/docs).
 The assistant **suggests, a person approves**. It never changes a record on
 its own.
 
+**[Watch the demo video](https://youtu.be/UzOMGbu8o4U)** (3 minutes, nine
+features, recorded on the built-in mock backend):
+
+<a href="https://youtu.be/UzOMGbu8o4U"><img src="docs/img/demo-video.jpg" width="560" alt="Demo video on YouTube: 26 AI features added to InvenTree"></a>
+
 ![The AI Assistant panel on a part page](docs/img/part-panel.png)
 
 ## Try it in five commands
