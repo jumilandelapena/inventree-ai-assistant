@@ -29,7 +29,9 @@ UNTRUSTED_RULE = (
 # caller is told through the returned flag, so nothing is dropped silently.
 MAX_FIELD_CHARS = 20_000
 
-_TAG = re.compile(r'</?\s*untrusted_data\b[^>]*>', re.IGNORECASE)
+# The tag of the block, however it is spelled: upper case, spaces or line
+# breaks inside it, attributes, and one that is cut off before its ">".
+_TAG = re.compile(r'<[\s/]*untrusted_data\b(?:[^<>]*>)?', re.IGNORECASE)
 
 
 def neutralise(text: str) -> str:

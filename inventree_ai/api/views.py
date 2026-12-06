@@ -197,13 +197,18 @@ class ProposalRejectView(AIView):
 
 
 class UsageView(AIView):
-    """Calls, tokens and cost of the current month. Staff only."""
+    """Calls, tokens and cost of one month. Staff only."""
 
     def get(self, request: Request) -> Response:
-        """Return totals and a per-feature breakdown."""
+        """Return the totals of a month, split by feature, by day and by how calls ended."""
         if not request.user.is_staff:
             raise PermissionDenied('Only staff can see usage and cost.')
-        return Response(usage.summary())
+        try:
+            return Response(usage.summary(request.query_params.get('month')))
+        except usage.BadMonth as exc:
+            raise ValidationError(
+                {'month': 'Give a month as YYYY-MM. It cannot be in the future.'}
+            ) from exc
 
 
 class ChatView(AIView):

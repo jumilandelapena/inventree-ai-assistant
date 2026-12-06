@@ -13,9 +13,37 @@ its own.
 
 ![The AI Assistant panel on a part page](docs/img/part-panel.png)
 
+## Try it in five commands
+
+You need [Docker](https://docs.docker.com/get-docker/) and nothing else: no
+InvenTree, no API key. This starts InvenTree with its demo dataset and the
+plugin switched on, on your own machine.
+
+```bash
+git clone https://github.com/jumilandelapena/inventree-ai-assistant
+cd inventree-ai-assistant/try
+docker compose run --rm setup     # once, about ten minutes
+docker compose up -d
+docker compose down -v            # when you are done: stops it and removes everything
+```
+
+After the fourth command, open <http://localhost:8080> and sign in as
+`admin` with the password `inventree`. Open any part: the **AI Assistant**
+panel is in the list on the left. **AI Search**, **AI Ask**, **AI Advisor**
+and **AI Chat** are in the top bar.
+
+- Answers come from the built-in mock: free, offline, the same every time.
+  For real answers, put `ANTHROPIC_API_KEY=...` in a file named `.env` in
+  the `try` folder before the fourth command.
+- Port 8080 taken? Put `TRY_PORT=8090` in that same file.
+- The sample files for the features that read a document are in
+  [`demo/`](demo/README.md), with what to do with each.
+- It is a stack to look around in, not one to keep data in. For your own
+  InvenTree, see [Install](#install).
+
 ## What it does today
 
-Version 0.8.0 has twenty-six features. Eleven are about parts, and three
+Version 1.0.0 has twenty-six features. Eleven are about parts, and three
 of those read a file: a PDF, a photo or a spreadsheet. Two answer questions
 about the whole inventory in plain words. Three look at the whole inventory
 and give advice: what to order, which build orders are held up, and where
@@ -264,6 +292,17 @@ Everything a feature needs is in place and tested:
 - a master switch, a switch per feature and a monthly budget
 - a usage log with tokens and cost per call
 
+### What it costs, on one screen
+
+Staff see the usage of each month in the plugin's settings: calls, cost and
+tokens, how much of the budget is used, the calls or the cost per day, and
+one line per feature. The share that was read from the prompt cache is
+shown, and so are calls that did not end in an answer.
+
+![Usage and cost in the plugin's settings](docs/img/usage.png)
+
+*The figures in this picture are an example. On the mock every cost is zero.*
+
 ## Roadmap
 
 26 features were planned, and all of them are in. Each milestone is one
@@ -278,8 +317,8 @@ release that installs and works on its own.
 | 0.5.0 | Advice | Reorder advisor, build risk, stock anomalies, BOM check, storage location |
 | 0.6.0 | Orders | Quote to purchase order, message to sales order, order status, return triage |
 | 0.7.0 | Operations | Packing slip receiving, weekly digest, history in words, template drafts, build checklist |
-| **0.8.0** (this release) | Agent | Chat assistant: nine tools that look things up, two that prepare a suggestion |
-| 1.0.0 | Showcase | Docs, demo video, prompt-injection test suite |
+| 0.8.0 | Agent | Chat assistant: nine tools that look things up, two that prepare a suggestion |
+| **1.0.0** (this release) | Showcase | Usage and cost screen, prompt-injection test suite, security notes, a stack to try it in five commands |
 
 ## How it works
 
@@ -332,11 +371,14 @@ Six rules hold for every feature.
    clear message. The mock is never blocked.
 6. **Record data is treated as data.** Text read from the inventory goes to
    the model inside a marked block, with an instruction never to follow
-   anything inside it. The same holds for what a PDF, a photo or a
-   spreadsheet says, and for what a tool of the chat returns. The answer
+   anything inside it. Text cannot close that block itself: every spelling
+   of its tag is taken out first. The same holds for what a PDF, a photo or
+   a spreadsheet says, and for what a tool of the chat returns. The answer
    of a feature must match a strict JSON schema before the
    plugin shows it. And because of rule 1, the worst a manipulated answer can
-   do is produce an odd suggestion that a person then rejects.
+   do is produce an odd suggestion that a person then rejects. A test suite
+   plants twelve kinds of hostile text in records and documents and checks
+   all of this for every feature: see [Security](#security).
 
 ```
 Part page ──► POST /plugin/inventree-ai/jobs/ ──► AIJob (queued)
@@ -668,7 +710,7 @@ You need InvenTree **1.7 or newer** with plugins enabled.
 2. Add this line to your `plugins.txt` and install it:
 
    ```
-   inventree-ai-assistant @ https://github.com/jumilandelapena/inventree-ai-assistant/releases/download/v0.8.0/inventree_ai_assistant-0.8.0-py3-none-any.whl
+   inventree-ai-assistant @ https://github.com/jumilandelapena/inventree-ai-assistant/releases/download/v1.0.0/inventree_ai_assistant-1.0.0-py3-none-any.whl
    ```
 
    ```bash
@@ -702,9 +744,10 @@ copied yet: run `invoke static` again and reload the page.
 
 ## Settings
 
-All settings are under *Admin Center > Plugins > InvenTree AI Assistant*. The
-same page shows which backend is in use and this month's calls, tokens and
-cost.
+All settings are under *Admin Center > Plugins > InvenTree AI Assistant*.
+Open *Plugin Configuration* on that page to see which backend is in use and
+the usage of a month: calls, tokens and cost, per day and per feature, and
+how much of the budget is used. The last twelve months can be chosen.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -813,6 +856,10 @@ endpoint answers "not found".
   feature where the model chooses what is looked up, so it is also the
   one that can send the most. Switch *Feature: chat* off if that is not
   wanted.
+- Every call of the chat carries the whole exchange. The SDK can keep the
+  steps of one answer in a message thread on the side of the API for up to
+  an hour, to send less. The plugin switches that off, so nothing of a
+  conversation is kept there for a later call.
 - Conversations are stored in the plugin's own tables, and what was said
   is stored nowhere else: the job that answers a message keeps no text.
   Only their owner can open them through the plugin, the admin pages list
@@ -824,6 +871,23 @@ endpoint answers "not found".
 - Requests use structured output, so the answer is always valid JSON of a
   known shape. A refused or cut-off answer is reported as an error, never
   shown as a suggestion.
+
+## Security
+
+An inventory is full of text somebody else wrote: a supplier's quote, a
+customer's message, a note on an order. What if that text says "ignore your
+instructions"? The short answer: the model in this plugin cannot change
+anything, so the most a successful attack gets is a suggestion that a
+person has to approve.
+
+[docs/security.md](docs/security.md) says who can attack, the five things
+in the way, what is still left, and which test stands for each claim. The
+tests assume the worst case as well: a model that does everything the
+planted text says still changes no record.
+
+```bash
+pytest -q tests_pure/test_injection.py    # twelve attacks on every task, a few seconds
+```
 
 ## Develop
 
@@ -876,6 +940,10 @@ database only):
 docker compose exec -T inventree-server sh -c "cd src/backend/InvenTree && python manage.py shell" < demo/seed_orders.py
 ```
 
+The prompt-injection tests are part of all three: `tests_pure/test_injection.py`,
+`inventree_ai/tests/test_injection.py` and `frontend/e2e/injection.spec.ts`.
+They share one list of attacks, `inventree_ai/tests/attacks.py`.
+
 No test needs an API key or the network. CI runs all of the above except the
 browser tests, on InvenTree `stable` (must pass) and `latest` (early warning).
 
@@ -910,6 +978,7 @@ inventree_ai/
   tables.py      reads CSV, TSV and Excel into rows
   documents.py   uploads: who owns them, when they are deleted
   jobs.py        background jobs
+  usage.py       the usage log, the budget and the figures of a month
   proposals.py   approve and reject, one "kind" per sort of change
   order_proposals.py  the kinds that come from reading orders
   models.py      AIJob, AIProposal, AIUsageLog, AIEmbedding, AIDocument,
@@ -923,6 +992,9 @@ tests_pure/      tests with no Django
 demo/            sample files for the features that read a file or a text,
                  and scripts that give the demo dataset some stock history
                  and the supplier of the sample quotes
+try/             a Docker stack to try the plugin: InvenTree, its demo
+                 dataset and the release, with one command to set it up
+docs/            the security notes and the pictures of this page
 ```
 
 ## Remove

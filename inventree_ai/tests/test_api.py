@@ -3,14 +3,16 @@
 No test here needs an API key or the network.
 """
 
+from datetime import timedelta
 from decimal import Decimal
 from unittest import skipUnless
 
 from django.contrib.auth import get_user_model
 from django.test import RequestFactory
+from django.utils import timezone
 from part.models import Part
 
-from inventree_ai import jobs
+from inventree_ai import features, jobs, usage
 from inventree_ai.models import AIJob, AIProposal, AIUsageLog
 
 try:
@@ -271,17 +273,153 @@ class SwitchTests(PluginTestCase):
 class UsageTests(PluginTestCase):
     """GET usage/."""
 
+    def log(self, when=None, **fields):
+        """One call in the usage log, made at ``when`` (now when nothing is given)."""
+        row = AIUsageLog.objects.create(
+            **{
+                'feature': FEATURE,
+                'backend': 'anthropic',
+                'llm_model': 'claude-opus-5-5',
+                **fields,
+            }
+        )
+        if when is not None:
+            AIUsageLog.objects.filter(pk=row.pk).update(created=when)
+        return row
+
+    def usage(self, **params):
+        return self.get(f'{BASE}usage/', params).data
+
     def test_usage_summary(self):
         self.start_job()
-        data = self.get(f'{BASE}usage/').data
+        data = self.usage()
         self.assertEqual(data['totals']['calls'], 1)
+        self.assertEqual(data['totals']['failed'], 0)
         self.assertEqual(data['by_feature'][0]['feature'], FEATURE)
         self.assertEqual(Decimal(str(data['budget']['spent_usd'])), Decimal(0))
+        self.assertTrue(data['is_current'])
+        self.assertEqual(data['month_key'], usage.month_key(usage.month_start()))
+        self.assertEqual(data['months'], [data['month_key']])
 
     def test_usage_is_for_staff(self):
         self.user.is_staff = False
         self.user.save()
         self.get(f'{BASE}usage/', expected_code=403)
+
+    def test_a_month_without_calls(self):
+        data = self.usage()
+        self.assertEqual(data['totals']['calls'], 0)
+        self.assertIsNone(data['totals']['cached_share'])
+        self.assertEqual(data['by_feature'], [])
+        self.assertEqual(data['outcomes'], [])
+        self.assertTrue(all(day['calls'] == 0 for day in data['by_day']))
+
+    def test_a_feature_is_named_as_people_see_it(self):
+        self.log()
+        self.log(feature='chat')
+        self.log(feature='order_status_salesorder')
+        self.log(feature='gone_since')
+        titles = {row['feature']: row['title'] for row in self.usage()['by_feature']}
+        # A feature of a page has its own name. One on a panel says which record.
+        self.assertEqual(titles['chat'], features.get('chat').title)
+        self.assertEqual(titles[FEATURE], f'{features.get(FEATURE).title} (part)')
+        self.assertEqual(titles['order_status_salesorder'], 'Where it stands (sales order)')
+        # A feature that no longer exists keeps its key.
+        self.assertEqual(titles['gone_since'], 'gone_since')
+
+    def test_what_costs_most_comes_first(self):
+        self.log(feature='chat', cost_usd=Decimal('0.50'))
+        self.log(feature='stock_question', cost_usd=Decimal('2.00'))
+        for _ in range(3):
+            self.log(feature=FEATURE, cost_usd=Decimal('0.10'))
+        rows = self.usage()['by_feature']
+        self.assertEqual([row['feature'] for row in rows], ['stock_question', 'chat', FEATURE])
+        self.assertEqual(rows[2]['calls'], 3)
+        self.assertEqual(Decimal(str(rows[2]['cost_usd'])), Decimal('0.30'))
+
+    def test_the_part_of_the_input_that_came_from_the_cache(self):
+        self.log(input_tokens=100, cache_write_tokens=100, cache_read_tokens=0)
+        self.log(input_tokens=100, cache_write_tokens=0, cache_read_tokens=300)
+        totals = self.usage()['totals']
+        self.assertEqual(totals['cached_share'], 0.5)
+        self.assertEqual(totals['cache_read_tokens'], 300)
+        self.assertEqual(totals['cache_write_tokens'], 100)
+
+    def test_how_the_calls_ended(self):
+        self.log()
+        self.log()
+        self.log(outcome='refused')
+        self.log(outcome='truncated', feature='chat')
+        self.log(outcome='something_new')
+        data = self.usage()
+        self.assertEqual(data['totals']['failed'], 3)
+        self.assertEqual(data['outcomes'][0], {'outcome': 'ok', 'label': 'Answered', 'calls': 2})
+        labels = {row['outcome']: row['label'] for row in data['outcomes']}
+        self.assertEqual(labels['refused'], 'Declined by the model')
+        self.assertEqual(labels['truncated'], 'Cut off before the end')
+        self.assertEqual(labels['something_new'], 'Something new')
+        failed = {row['feature']: row['failed'] for row in data['by_feature']}
+        self.assertEqual(failed, {FEATURE: 2, 'chat': 1})
+
+    def test_a_call_without_a_price_is_counted(self):
+        self.log(cost_usd=None)
+        self.log(cost_usd=Decimal('0.25'))
+        totals = self.usage()['totals']
+        self.assertEqual(totals['unpriced'], 1)
+        self.assertEqual(Decimal(str(totals['cost_usd'])), Decimal('0.25'))
+
+    def test_every_day_of_the_month_so_far(self):
+        start = usage.month_start()
+        today = timezone.now()
+        self.log(cost_usd=Decimal('0.40'))
+        self.log(cost_usd=Decimal('0.10'))
+        days = self.usage()['by_day']
+        self.assertEqual(days[0]['day'], start.date().isoformat())
+        self.assertEqual(days[-1]['day'], today.date().isoformat())
+        self.assertEqual(len(days), today.day)
+        self.assertEqual(days[-1]['calls'], 2)
+        self.assertEqual(Decimal(str(days[-1]['cost_usd'])), Decimal('0.50'))
+        self.assertTrue(all(day['calls'] == 0 for day in days[:-1]))
+
+    def test_an_earlier_month(self):
+        self.plugin.set_setting('MONTHLY_BUDGET_USD', 10)
+        start = usage.month_start()
+        before = start - timedelta(days=3)
+        self.log(when=before, cost_usd=Decimal('4.00'))
+        self.log(cost_usd=Decimal('1.00'))
+
+        now = self.usage()
+        self.assertEqual(now['totals']['calls'], 1)
+        self.assertEqual(now['months'], [usage.month_key(start), usage.month_key(before)])
+
+        then = self.usage(month=usage.month_key(before))
+        self.assertFalse(then['is_current'])
+        self.assertEqual(then['totals']['calls'], 1)
+        self.assertEqual(Decimal(str(then['totals']['cost_usd'])), Decimal('4.00'))
+        # The whole month, to its last day.
+        self.assertEqual(then['by_day'][-1]['day'], (start - timedelta(days=1)).date().isoformat())
+        self.assertEqual(then['by_day'][0]['day'], usage.month_start(before).date().isoformat())
+        self.assertEqual(sum(day['calls'] for day in then['by_day']), 1)
+        # The budget is the one that stops calls: that of the current month.
+        self.assertEqual(Decimal(str(then['budget']['spent_usd'])), Decimal('1.00'))
+        self.assertFalse(then['budget']['reached'])
+
+    def test_a_month_that_cannot_be_shown(self):
+        ahead = usage.next_month(usage.month_start())
+        for month in ('2026-13', '2026-00', 'last month', '26-01', usage.month_key(ahead)):
+            with self.subTest(month=month):
+                response = self.get(f'{BASE}usage/', {'month': month}, expected_code=400)
+                self.assertIn('month', response.data)
+
+    def test_the_budget_of_the_month(self):
+        self.plugin.set_setting('MONTHLY_BUDGET_USD', 2)
+        self.log(cost_usd=Decimal('1.50'))
+        budget = self.usage()['budget']
+        self.assertEqual(Decimal(str(budget['cap_usd'])), Decimal(2))
+        self.assertEqual(Decimal(str(budget['spent_usd'])), Decimal('1.50'))
+        self.assertFalse(budget['reached'])
+        self.log(cost_usd=Decimal('0.50'))
+        self.assertTrue(self.usage()['budget']['reached'])
 
 
 class InterfaceTests(PluginTestCase):

@@ -394,26 +394,54 @@ export type Status = {
 
 export type UsageRow = {
   feature: string;
+  /** The feature's name as people see it. */
+  title: string;
   backend: string;
   llm_model: string;
   calls: number;
+  /** Calls that did not end in a usable answer. */
+  failed: number;
   input_tokens: number;
   output_tokens: number;
+  cache_write_tokens: number;
   cache_read_tokens: number;
   cost_usd: string | number | null;
 };
 
+export type UsageDay = {
+  /** YYYY-MM-DD */
+  day: string;
+  calls: number;
+  cost_usd: string | number;
+};
+
+export type UsageOutcome = { outcome: string; label: string; calls: number };
+
 export type Usage = {
+  /** First day of the month shown, YYYY-MM-DD. */
   month: string;
+  /** The same month as YYYY-MM. */
+  month_key: string;
+  is_current: boolean;
+  /** The months that can be shown, newest first, as YYYY-MM. */
+  months: string[];
   totals: {
     calls: number;
+    failed: number;
+    /** Calls of a model that has no price in the price table. */
+    unpriced: number;
     input_tokens: number;
     output_tokens: number;
     cache_write_tokens: number;
     cache_read_tokens: number;
+    /** The part of all input that came from the prompt cache, 0 to 1. */
+    cached_share: number | null;
     cost_usd: string | number;
   };
   by_feature: UsageRow[];
+  by_day: UsageDay[];
+  outcomes: UsageOutcome[];
+  /** Always the budget of the current month. */
   budget: {
     cap_usd: string | number;
     spent_usd: string | number;
@@ -454,8 +482,13 @@ export async function getStatus(api: AxiosInstance): Promise<Status> {
   return (await api.get(`${BASE}status/`)).data;
 }
 
-export async function getUsage(api: AxiosInstance): Promise<Usage> {
-  return (await api.get(`${BASE}usage/`)).data;
+/** Usage of one month (YYYY-MM). Nothing means the current month. */
+export async function getUsage(
+  api: AxiosInstance,
+  month?: string
+): Promise<Usage> {
+  const params = month ? { month } : undefined;
+  return (await api.get(`${BASE}usage/`, { params })).data;
 }
 
 export async function startJob(

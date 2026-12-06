@@ -1,5 +1,45 @@
 # Changelog
 
+## 1.0.0
+
+Showcase: no new feature. What is there is easier to try, to watch and to
+trust.
+
+- Usage and cost, in the plugin's settings: the figures of one month, and
+  the last twelve months to choose from. Calls, cost, input and output
+  tokens, the share that was read from the prompt cache, and how many
+  calls did not end in an answer.
+- The budget of the month as a bar, with a warning from 80 percent and a
+  clear line when it is used up.
+- Calls or cost per day as a chart, and one line per feature and model,
+  most expensive first. A feature that works on several kinds of record
+  says which ("Where it stands (sales order)").
+- How the calls ended: answered, declined by the model, cut off, or an
+  answer that did not fit the form.
+- `GET /plugin/inventree-ai/usage/` takes `?month=YYYY-MM`. A month in
+  the future, or one that is not a month, is refused.
+- A prompt-injection test suite. One list of twelve attacks is planted
+  in names, descriptions, notes, pasted documents and what the chat's
+  tools return. For every feature the tests check that the text reaches
+  the model only as data, that an answer which is not the form is thrown
+  away, and that no record changes. Further tests assume the attack
+  worked: a model that does everything the planted text says ends with a
+  suggestion that waits for a person, and with nothing at all for
+  somebody who may only look.
+- Found by that suite and fixed: the tag that marks data could be written
+  in ways the filter did not catch (a space or a line break inside it,
+  cut off before its end). Every spelling is now taken out.
+- The chat no longer uses the SDK's message threads, which keep the steps
+  of an answer on the side of the API for up to an hour. Every call
+  carries its instructions, its tools and the whole exchange.
+- `docs/security.md`: who can plant text, the five things in the way,
+  what is still left, and the test for each claim.
+- `try/`: a Docker stack with InvenTree, its demo dataset and this
+  release. One command sets it up, one starts it. See "Try it in five
+  commands" in the README.
+- No new table and no new setting. After the update run `invoke static`,
+  for the new settings screen.
+
 ## 0.8.0
 
 Agent: a chat with the assistant, on a page of its own. It is the last of

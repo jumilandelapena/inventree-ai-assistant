@@ -23,8 +23,17 @@ const HEIGHT = MARGIN.top + PLOT_HEIGHT + MARGIN.bottom;
  */
 export function TimeLine({
   rows,
-  name
-}: Readonly<{ rows: ReportRow[]; name: string }>) {
+  name,
+  format,
+  table = true
+}: Readonly<{
+  rows: ReportRow[];
+  name: string;
+  /** How a value is written out, when it is not a plain number (money). */
+  format?: (value: number) => string;
+  /** False when no table with every value follows the chart. */
+  table?: boolean;
+}>) {
   const theme = useChartTheme();
   const [ref, measured] = useWidth<HTMLDivElement>();
   const [active, setActive] = useState<number | null>(null);
@@ -48,7 +57,7 @@ export function TimeLine({
   // As many dates under the axis as fit, counted back from the newest.
   const room = Math.max(1, Math.floor(plotWidth / 76));
   const every = Math.max(1, Math.ceil(count / room));
-  const tick = scaleFormat(top);
+  const tick = format ?? scaleFormat(top);
 
   const nearest = (event: PointerEvent<SVGRectElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -78,7 +87,7 @@ export function TimeLine({
         width={width}
         height={HEIGHT}
         role='img'
-        aria-label={`${name}, ${count} steps from ${rows[0].label} to ${rows[last].label}. Use the arrow keys to read a step. The table below has every value.`}
+        aria-label={`${name}, ${count} steps from ${rows[0].label} to ${rows[last].label}. Use the arrow keys to read a step.${table ? ' The table below has every value.' : ''}`}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: the arrow keys read the chart
         tabIndex={0}
         onKeyDown={step}
@@ -161,7 +170,7 @@ export function TimeLine({
             fontWeight={600}
             fill={theme.ink}
           >
-            {compact(rows[last].value)}
+            {(format ?? compact)(rows[last].value)}
           </text>
         )}
         <rect
@@ -194,7 +203,7 @@ export function TimeLine({
           }}
         >
           <Text size='sm' fw={600}>
-            {full(rows[active].value)}
+            {(format ?? full)(rows[active].value)}
           </Text>
           <Text size='xs' c='dimmed'>
             {rows[active].label}
