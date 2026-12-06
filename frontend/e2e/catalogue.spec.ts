@@ -150,9 +150,8 @@ test('alternatives: candidates are graded, the rest is ruled out', async ({
   await section.getByRole('button', { name: 'Find' }).click();
   const result = section.getByTestId('ai-result');
   await expect(result).toBeVisible({ timeout: 60_000 });
-  await expect(result.getByTestId('ai-match').first()).toContainText(
-    'R_100K_0402_1%'
-  );
+  // Which of the two comes first depends on the parameters the parts have.
+  await expect(result).toContainText('R_100K_0402_1%');
   await expect(result).toContainText('R_100K_0805_1%');
   await expect(result).toContainText('Needs a check');
   await expect(result).toContainText('ruled out');

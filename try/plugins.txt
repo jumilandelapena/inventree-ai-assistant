@@ -1,0 +1,2 @@
+# Plugins InvenTree installs with pip. This one is the wheel of the release.
+inventree-ai-assistant @ https://github.com/jumilandelapena/inventree-ai-assistant/releases/download/v1.0.0/inventree_ai_assistant-1.0.0-py3-none-any.whl
